@@ -184,8 +184,10 @@ HudElementVehicleStatus.update = function (self, dt, t, ui_renderer, render_sett
 	if session then
 		v, occupant = session.local_vehicle()
 	end
-	local boarding = not v and session and session.boarding.vehicle
-	self._active = v ~= nil or boarding ~= nil
+	local loading = not v and session and session.local_loading
+	local loading_type = loading and session.registry.by_id[loading.type_id]
+	local boarding = not v and not loading_type and session and session.boarding.vehicle
+	self._active = not not (v or boarding or loading_type)
 	if not self._active then
 		return
 	end
@@ -208,14 +210,14 @@ HudElementVehicleStatus.update = function (self, dt, t, ui_renderer, render_sett
 		self._weapon_count = #rows
 	end
 	local content = self._widgets_by_name.status.content
-	content.title = mod:localize(vehicle.type.name)
-	local key = InputUtils.input_text_for_current_input_device("Ingame", "interact", false)
-	self._interaction_progress = session.interaction.progress()
+	content.title = mod:localize(vehicle and vehicle.type.name or loading_type.name)
 	content.health = ""
 	content.summary = ""
 	self._health_reference = nil
 	self._summary_reference = nil
 	if v then
+		local key = InputUtils.input_text_for_current_input_device("Ingame", "interact", false)
+		self._interaction_progress = session.interaction.progress()
 		content.exit = mod:localize(session.occupants.next_seat(v, occupant) and "hud_switch_exit" or "hud_exit", key)
 		local max_health = v.health:max_health()
 		content.health = mod:localize("hud_health", v.health:current_health(), max_health)
@@ -223,10 +225,14 @@ HudElementVehicleStatus.update = function (self, dt, t, ui_renderer, render_sett
 		if v.type.summary then
 			content.summary, self._summary_reference = v.type.summary(v)
 		end
-	else
+	elseif boarding then
+		local key = InputUtils.input_text_for_current_input_device("Ingame", "interact", false)
 		local free, reason = session.occupants.free_seat(boarding, Managers.player:local_player(1))
 		content.exit = free and mod:localize("hud_board", key) or mod:localize(reason)
-		self._interaction_progress = free and self._interaction_progress or 0
+		self._interaction_progress = free and session.interaction.progress() or 0
+	else
+		content.exit = mod:localize("hud_loading")
+		self._interaction_progress = 0
 	end
 	for index, row in ipairs(rows) do
 		local id = "weapon_" .. index

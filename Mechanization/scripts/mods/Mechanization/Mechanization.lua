@@ -28,6 +28,7 @@ mod:register_hud_element({
 	visibility_groups = { "alive" },
 })
 mod.on_all_mods_loaded = Session.install
+mod.update = Session.resources.tick
 mod:hook_safe(CLASS.PositionLookupManager, "pre_update", function ()
 	-- Position lookup also updates during loading, before the gameplay timer exists.
 	if Managers.time:has_timer("gameplay") then
@@ -43,7 +44,7 @@ end
 mod.on_settings_reset = Session.settings_changed
 mod.on_game_state_changed = function (status, state)
 	if state == "StateGameplay" and status == "exit" then
-		Session.cleanup()
+		Session.cleanup(false, false)
 		table.clear(Session.last_departures)
 		Session.running = false
 		Session.network.host_enabled = false

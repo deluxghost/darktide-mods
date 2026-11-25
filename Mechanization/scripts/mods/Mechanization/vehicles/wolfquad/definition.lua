@@ -4,6 +4,11 @@ local Settings = mod.load_module("vehicles/wolfquad/settings")
 local Wolfquad = {
 	id = "wolfquad",
 	name = "vehicle_wolfquad",
+	packages = {
+		"content/levels/expeditions/opportunities/wastes/op_48m_power_station_002/world",
+		"wwise/events/weapon/play_2h_chainsword",
+		"content/levels/ui/mission_intro/mission_intro",
+	},
 	settings = Settings,
 	controller = mod.load_module("vehicles/wolfquad/controller"),
 	crosshairs = {

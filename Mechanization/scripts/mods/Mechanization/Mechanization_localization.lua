@@ -135,6 +135,14 @@ return {
 		en = "Hold %s to board vehicle",
 		["zh-cn"] = "长按 %s 进入载具",
 	},
+	hud_loading = {
+		en = "Loading vehicle...",
+		["zh-cn"] = "正在加载载具…",
+	},
+	already_loading = {
+		en = "A vehicle is already being prepared.",
+		["zh-cn"] = "载具正在准备中。",
+	},
 	no_space = {
 		en = "Not enough space to create a vehicle.",
 		["zh-cn"] = "空间不足，无法创建载具。",

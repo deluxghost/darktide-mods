@@ -1,4 +1,5 @@
 local mod = get_mod("Mechanization")
+local COMPAT_TAG = "Mechanization 1.4.0"
 local VehicleNetwork = {
 	host_enabled = false,
 }
@@ -66,7 +67,6 @@ VehicleNetwork.refresh = function ()
 	if VehicleNetwork.is_host() then
 		VehicleNetwork.publish("others", mod:get("enabled"))
 	else
-		VehicleNetwork.host_enabled = false
 		VehicleNetwork.send("request", "host")
 	end
 end
@@ -77,9 +77,14 @@ VehicleNetwork.install = function (session)
 	if not realms then
 		return
 	end
+	assert(realms.set_compat_tag(mod, COMPAT_TAG))
 	assert(realms.network_register(mod, "notice", function (sender, key, value)
 		if VehicleNetwork.from_host(sender) then
-			assert(key == "no_space" or key == "no_ground" or key == "not_walking" or key == "ogryn_cannot_drive" or key == "spawn_wait", "Invalid vehicle notice")
+			assert(
+				key == "no_space" or key == "no_ground" or key == "not_walking" or key == "ogryn_cannot_drive"
+					or key == "spawn_wait" or key == "already_loading",
+				"Invalid vehicle notice"
+			)
 			if key == "spawn_wait" then
 				assert(type(value) == "number" and value > 0 and value < math.huge, "Invalid spawn cooldown notice")
 			end
@@ -99,12 +104,18 @@ VehicleNetwork.install = function (session)
 		assert(type(enabled) == "boolean", "Invalid vehicle config")
 		VehicleNetwork.host_enabled = enabled
 		if not enabled then
-			session.cleanup(true)
+			session.cleanup(true, false)
+		else
+			for _, type_id in ipairs(session.resources.ready_types()) do
+				VehicleNetwork.send("ready", "host", type_id, true)
+			end
 		end
 	end))
 	for name, callback in pairs({
 		select = session.receive_command,
 		create = session.receive_select,
+		prepare = session.receive_prepare,
+		ready = session.receive_ready,
 		board = session.receive_board,
 		switch = session.receive_switch,
 		leave = session.receive_leave,
@@ -127,7 +138,7 @@ VehicleNetwork.install = function (session)
 		end
 	end))
 	assert(realms.network_on_peer_left(mod, function (id)
-		session.leave_peer(id, false)
+		session.peer_left(id)
 	end))
 end
 

@@ -6,6 +6,17 @@ local Weapons = mod.load_module("vehicles/lionheart/weapons")
 local Lionheart = {
 	id = "lionheart",
 	name = "vehicle_lionheart",
+	packages = {
+		"content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+		"content/levels/ui/mission_intro/mission_intro",
+		"content/levels/ui/barber_character_mindwipe/barber_character_mindwipe",
+		"content/fx/particles/explosions/tank_wall_explosion",
+		"wwise/events/weapon/play_explosion_grenade_frag_ogryn",
+		"content/fx/particles/weapons/rifles/lasgun/lasgun_beam_krieg_charged",
+		"content/fx/particles/weapons/rifles/lasgun/lasgun_beam_krieg_linger_bfg",
+		"content/fx/particles/weapons/rifles/lasgun/lasgun_bfg_muzzle",
+		"content/fx/particles/impacts/weapons/lasgun/lasgun_impact_surface_bfg_player",
+	},
 	configure = Weapons.configure,
 	settings = Settings,
 	controller = Controller,

@@ -5,6 +5,14 @@ local Weapons = mod.load_module("vehicles/valkyrie/weapons")
 local Valkyrie = {
 	id = "valkyrie",
 	name = "vehicle_valkyrie",
+	packages = {
+		"content/characters/enemy/valkyrie/third_person/attack_valkyrie",
+		"content/levels/ui/mission_intro/mission_intro",
+		"content/fx/particles/weapons/rifles/lasgun/lasgun_beam_krieg_charged",
+		"content/fx/particles/weapons/rifles/lasgun/lasgun_beam_krieg_linger_bfg",
+		"content/fx/particles/weapons/rifles/lasgun/lasgun_bfg_muzzle",
+		"content/fx/particles/impacts/weapons/lasgun/lasgun_impact_surface_bfg_player",
+	},
 	configure = Weapons.configure,
 	settings = Settings,
 	controller = Controller,
