@@ -70,6 +70,12 @@ end
 
 local player_pass_template = {
 	{
+		pass_type = "hotspot",
+		content_id = "hotspot",
+		content = table.clone(ButtonPassTemplates.terminal_button[1].content),
+		style = { offset = { 0, 0, 2 } },
+	},
+	{
 		pass_type = "rect",
 		style = {
 			color = Style.color("row_background"),
@@ -87,6 +93,9 @@ local player_pass_template = {
 				1,
 			},
 		},
+		change_function = function (content, style)
+			style.color = Style.color(content.navigation_selected and "control_frame_hover" or "row_frame")
+		end,
 	},
 	{
 		pass_type = "texture",
@@ -378,8 +387,9 @@ local function update_player_latency(widget, latency_ms)
 	end
 end
 
-local function init_player(parent, widget, element)
+local function init_player(parent, widget, element, callback_name)
 	local content = widget.content
+	content.hotspot.pressed_callback = callback(parent, callback_name, widget, element)
 	local portrait_style = widget.style.character_portrait
 	local material_values = portrait_style.material_values
 	local has_portrait = element.portrait_render_target ~= nil

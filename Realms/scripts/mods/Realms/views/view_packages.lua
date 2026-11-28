@@ -4,6 +4,10 @@ local shared = {
 
 local by_view = {
 	join = {},
+	lobby = {
+		"packages/ui/views/mission_board_view/mission_board_view",
+		"packages/ui/views/mission_voting_view/mission_voting_view",
+	},
 	preparation = {
 		"packages/ui/hud/mission_objective_feed/mission_objective_feed",
 		"packages/ui/views/lobby_view/lobby_view",
@@ -44,6 +48,7 @@ function ViewPackages.all()
 
 	append_unique(packages, seen, shared)
 	append_unique(packages, seen, by_view.join)
+	append_unique(packages, seen, by_view.lobby)
 	append_unique(packages, seen, by_view.preparation)
 
 	return packages

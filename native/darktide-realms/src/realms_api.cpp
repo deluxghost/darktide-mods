@@ -199,6 +199,39 @@ int RealmsRuntime_IsPeerConnected(const char *peer_id_text, int *connected, char
     return 1;
 }
 
+int RealmsRuntime_GetPeerOrigin(const char *peer_id_text, RealmsPeerOrigin *origin, char *error,
+                                int error_capacity) {
+    if (origin == nullptr || origin->struct_size != sizeof(*origin))
+        return write_error(error, error_capacity, "Peer origin output has an invalid structure size");
+    *origin = {};
+    origin->struct_size = sizeof(*origin);
+    if (error != nullptr && error_capacity > 0)
+        error[0] = '\0';
+
+    uint64_t peer_id = 0;
+    if (!parse_hex_id(peer_id_text, &peer_id, "Host peer ID", error, error_capacity))
+        return 0;
+    if (peer_id == 0)
+        return write_error(error, error_capacity, "Host peer ID is zero");
+    if (!g_local_session_active.load(std::memory_order_acquire))
+        return write_error(error, error_capacity, "No Realms local session is active");
+    const HostPeerSlot *slot = find_host_peer_slot(peer_id);
+    if (slot == nullptr || !slot->peer_listener_registered.load(std::memory_order_acquire))
+        return write_error(error, error_capacity, "No Realms host peer route is registered");
+
+    void *connection = nullptr;
+    IsPeerConnectedFunction is_peer_connected = nullptr;
+    if (!current_connection(&connection, &is_peer_connected, nullptr, nullptr, error, error_capacity))
+        return 0;
+    if (connection != g_expected_connection || is_peer_connected(connection, peer_id) == 0)
+        return write_error(error, error_capacity, "The engine peer is no longer connected to this Realms host");
+
+    sockaddr_storage route{};
+    if (!read_peer_reply_route(connection, peer_id, &route, error, error_capacity))
+        return 0;
+    return resolve_bridge_peer_origin(peer_id, route, origin, error, error_capacity) ? 1 : 0;
+}
+
 bool set_local_account_id(const char *account_id, char *error, int error_capacity) {
     if (g_host_listener_registered.load(std::memory_order_acquire)) {
         write_error(error, error_capacity, "Local account ID cannot change while the host listener is active");

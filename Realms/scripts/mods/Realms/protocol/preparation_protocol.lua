@@ -66,7 +66,7 @@ local function validate_message(message)
 			return true
 		end
 	else
-		if table.size(data) == 8
+		if table.size(data) == 9
 			and type(data.countdown_remaining_ms) == "number"
 			and data.countdown_remaining_ms % 1 == 0
 			and data.countdown_remaining_ms >= 0
@@ -80,6 +80,7 @@ local function validate_message(message)
 			and data.max_members >= 2
 			and data.max_members <= assert(Native.maximum_host_members())
 			and type(data.loadout_changes_allowed) == "boolean"
+			and (data.room_visibility == "public" or data.room_visibility == "private" or data.room_visibility == "locked")
 			and type(data.mission_name) == "string"
 			and MissionTemplates[data.mission_name] ~= nil
 			and type(data.finalizing) == "boolean"

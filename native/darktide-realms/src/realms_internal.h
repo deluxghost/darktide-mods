@@ -180,6 +180,8 @@ bool locate_lobby_member_helpers(AddLobbyMemberFunction *add_member, DestroyLobb
 bool locate_read_bits(ReadBitsFunction *read_bits, char *error, int error_capacity);
 bool resolve_binary_connection(BinaryConnectionMethods *methods, char *error, int error_capacity);
 bool reader_succeeded(void *reader);
+bool read_peer_reply_route(void *connection, uint64_t peer_id, sockaddr_storage *route, char *error,
+                           int error_capacity);
 bool set_client_ipv6_member_address_support(bool enabled, char *error, int error_capacity);
 bool start_udp_relay(uint16_t listen_port, const sockaddr *game_address, int game_address_size,
                      RealmsRuntimeStartError *start_error, char *error, int error_capacity);

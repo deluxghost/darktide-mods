@@ -163,6 +163,8 @@ local function begin_client_boot(options)
 		server_port = options.server_port,
 		transport = options.transport,
 		remote = options.remote,
+		invite_code = options.invite_code,
+		expected_room_id = options.expected_room_id,
 		on_failed = function ()
 			clear_client_join()
 		end,
@@ -271,7 +273,15 @@ function Session.loadout_changes_allowed()
 	return Session.is_hub_or_shooting_range() or Session.configured_loadout_changes_allowed()
 end
 
-function Session.apply_remote_server_settings(max_members, loadout_changes_allowed)
+function Session.room_visibility()
+	if Session.is_active_client() then
+		return state.remote_room_visibility or "locked"
+	end
+
+	return mod._admission.mode()
+end
+
+function Session.apply_remote_server_settings(max_members, loadout_changes_allowed, room_visibility)
 	if not Session.is_active_client() then
 		return false, "Realms server settings arrived without an active client session"
 	end
@@ -283,8 +293,13 @@ function Session.apply_remote_server_settings(max_members, loadout_changes_allow
 		return false, "Realms server sent an invalid loadout-change policy"
 	end
 
+	if room_visibility ~= "public" and room_visibility ~= "private" and room_visibility ~= "locked" then
+		return false, "Realms server sent an invalid visibility policy"
+	end
+
 	state.remote_max_members = max_members
 	state.remote_loadout_changes_allowed = loadout_changes_allowed
+	state.remote_room_visibility = room_visibility
 
 	return true
 end
@@ -441,7 +456,7 @@ local function start_host_boot(manager, new_session, mission_name)
 	Preparation.host_boot_started(mission_name)
 	manager._session_boot:delete()
 	manager._session_boot = HostSessionBoot:new(new_session, {
-		accept_new_connections = not mod:get("private_mode"),
+		accept_new_connections = mod._admission.mode() ~= "locked",
 		listen_port = mod:get("listen_port") or "",
 		max_members = mod:get("max_players"),
 		mission_name = mission_name,
@@ -892,6 +907,7 @@ local function start_client(options)
 
 	options.transition_to_loading = not game_session_active
 	state.remote_max_members = nil
+	state.remote_room_visibility = nil
 	state.remote_loadout_changes_allowed = nil
 	local native_ready, native_error = set_client_native_support(true)
 
@@ -923,6 +939,9 @@ local function start_client(options)
 end
 
 function Session.start_client(server_address, server_port_text, password)
+	if mod._eos.is_resolving() or mod._steam.is_pending() then
+		return false, mod:localize("error_join_already_pending")
+	end
 	if type(server_address) ~= "string" or server_address == "" then
 		return false, mod:localize("error_server_address_required")
 	end
@@ -939,12 +958,12 @@ function Session.start_client(server_address, server_port_text, password)
 	return started, start_error, started and options.server_addresses[1] or nil
 end
 
-function Session.start_steam_client(steam_id)
-	return start_client({transport = "steam", remote = steam_id, password = ""})
+function Session.start_steam_client(steam_id, password, expected_room_id)
+	return start_client({transport = "steam", remote = steam_id, password = password or "", expected_room_id = expected_room_id})
 end
 
-function Session.start_eos_client(remote_id, password)
-	return start_client({transport = "eos", remote = remote_id, password = password or ""})
+function Session.start_eos_client(remote_id, password, invite_code, expected_room_id)
+	return start_client({transport = "eos", remote = remote_id, password = password or "", invite_code = invite_code, expected_room_id = expected_room_id})
 end
 
 function Session.is_joining()
@@ -1048,8 +1067,11 @@ function Session.capture_mechanism_reply(channel_id, mechanism_matched, reply_da
 	end
 
 	context.channel_id = channel_id
+	local accepted, admission_error = session_boot:admission_accepted(context)
+	if not accepted then
+		return false, admission_error
+	end
 	state.client_mechanism_context = context
-	session_boot:admission_accepted(context)
 
 	return true
 end
@@ -1144,6 +1166,10 @@ function Session.client_mission_transition_started(mission_name)
 end
 
 function Session.official_session_boot_started()
+	mod._eos.cancel_pending_join()
+	mod._steam.cancel_pending_join()
+	pending_client_boot_options = nil
+
 	if not Preparation.is_waiting() or Managers.state.game_session then
 		return
 	end
@@ -1232,10 +1258,10 @@ local function sync_host_mechanism(mechanism_data)
 	end
 
 	local connection = Managers.connection._connection_host
-	local payload, payload_error = MechanismContext.host_payload()
+	local context, context_error = MechanismContext.host_context()
 
-	if payload == nil then
-		mod:info("%s", payload_error)
+	if not context then
+		mod:info("%s", context_error)
 
 		return
 	end
@@ -1277,7 +1303,7 @@ function Session.apply_settings()
 		return true
 	end
 
-	local applied, apply_error = connection:set_admission_policy(not mod:get("private_mode"), mod:get("max_players"), password)
+	local applied, apply_error = connection:set_admission_policy(mod._admission.mode() ~= "locked", mod:get("max_players"), password)
 
 	if not applied then
 		return false, apply_error
@@ -1304,6 +1330,7 @@ function Session.leave()
 	pending_host_reset = nil
 	clear_transition_state()
 	state.remote_max_members = nil
+	state.remote_room_visibility = nil
 	state.remote_loadout_changes_allowed = nil
 	Managers.multiplayer_session:leave("realms_disconnect")
 
@@ -1321,7 +1348,7 @@ function Session.status_lines(latency)
 	local connection = current_connection()
 
 	if Session.is_active_host() then
-		lines[2] = string.format("role=host mission=%s udp=%d max_players=%d private=%s", connection:mission_name() or "none", connection:local_port(), connection:max_members(), tostring(mod:get("private_mode")))
+		lines[2] = string.format("role=host mission=%s udp=%d max_players=%d visibility=%s", connection:mission_name() or "none", connection:local_port(), connection:max_members(), mod._admission.mode())
 	elseif Session.is_active_client() then
 		lines[2] = string.format("role=client transport=%s host_channel=%s", connection._realms_transport or "ip", tostring(connection:host_channel()))
 	else

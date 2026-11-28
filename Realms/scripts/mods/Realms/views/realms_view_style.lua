@@ -63,6 +63,18 @@ local COLORS = {
 		210,
 		92,
 	},
+	password_required = {
+		255,
+		240,
+		179,
+		93,
+	},
+	password_open = {
+		255,
+		98,
+		214,
+		173,
+	},
 	control_background = {
 		255,
 		31,
@@ -105,6 +117,10 @@ local Style = {}
 
 function Style.color(name)
 	return table.clone(COLORS[name])
+end
+
+function Style.password_color(required)
+	return Style.color(required and "password_required" or "password_open")
 end
 
 function Style.create_background(scenegraph_id)
@@ -196,6 +212,13 @@ function Style.button_pass_template()
 	end
 
 	return template
+end
+
+function Style.focus_button(widget, focused)
+	local content = widget.content
+	content.hotspot.is_focused = focused
+	content.hotspot.use_is_focused = true
+	content.gamepad_action = focused and "confirm_pressed" or nil
 end
 
 return Style

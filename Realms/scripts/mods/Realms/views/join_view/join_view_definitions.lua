@@ -184,6 +184,10 @@ local function input_pass_template()
 		if style then
 			if pass.style_id == "focused" then
 				style.color = Style.color("control_frame_hover")
+				pass.visibility_function = function (content)
+					local hotspot = content.hotspot
+					return not hotspot.disabled and (hotspot.is_focused or hotspot.is_selected or content.is_writing)
+				end
 			elseif pass.style_id == "background" then
 				style.color = Style.color("control_background")
 			elseif pass.style_id == "baseline" then
@@ -220,6 +224,7 @@ local widget_definitions = {
 			pass_type = "text",
 			style = label_style(),
 			value = mod:localize("join_server_address"),
+			value_id = "text",
 		},
 	}, "server_address_label"),
 	server_address_input = UIWidget.create_definition(input_pass_template(), "server_address_input", {

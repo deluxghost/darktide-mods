@@ -10,6 +10,18 @@ local metadata = ffi.new("RealmsBinaryMessage")
 local receive_capacity = 4096
 local receive_buffer
 
+function Binary.wire_version()
+	local native = Native.loaded_runtime()
+
+	if not native then
+		return nil
+	end
+
+	local version = tonumber(native.RealmsRuntime_BinaryWireVersion())
+
+	return version and version > 0 and version or nil
+end
+
 local function runtime()
 	error_buffer[0] = 0
 

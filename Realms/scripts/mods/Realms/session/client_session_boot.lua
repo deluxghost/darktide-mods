@@ -218,7 +218,7 @@ ClientSessionBoot._create_connection = function (self)
 	end
 
 	local options = self._options
-	local ticket, ticket_error = SessionTicket.create(options.host_peer_id, options.password, snapshot)
+	local ticket, ticket_error = SessionTicket.create(options.host_peer_id, options.password, snapshot, options.invite_code)
 
 	if not ticket then
 		self:_fail(ticket_error)
@@ -244,9 +244,16 @@ end
 
 ClientSessionBoot.admission_accepted = function (self, mechanism_context)
 	if self:state() == STATES.validating then
+		local expected_room = self._options.expected_room_id
+		if expected_room and mechanism_context.room_id ~= expected_room then
+			local message = Localize(DisconnectReason.localization_key(DisconnectReason.SERVER_CONTEXT_INVALID))
+			self:_fail(message, DisconnectReason.SERVER_CONTEXT_INVALID)
+			return false, message
+		end
 		self._mechanism_context = mechanism_context
 		self._admission_accepted = true
 	end
+	return true
 end
 
 ClientSessionBoot.admission_rejected = function (self, reason, disconnect_reason)

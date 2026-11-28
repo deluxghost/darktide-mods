@@ -1,5 +1,6 @@
 #include "realms_internal.h"
 
+#include <ws2tcpip.h>
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -76,7 +77,7 @@ bool build_connect_reply_packet(uint64_t local_peer_id, uint64_t lobby_id, const
 }
 
 int resolve_peer_reply_route(void *connection, uint64_t peer_id, void **transport_out = nullptr,
-                             const sockaddr **route_out = nullptr) {
+                             const sockaddr **route_out = nullptr, bool require_unique = false) {
     if (transport_out != nullptr) {
         *transport_out = nullptr;
     }
@@ -119,6 +120,7 @@ int resolve_peer_reply_route(void *connection, uint64_t peer_id, void **transpor
         return 5;
     }
 
+    const sockaddr *found_route = nullptr;
     for (uint32_t index = 0; index < route_count; ++index) {
         const uint8_t *entry = route_entries + static_cast<size_t>(index) * kPeerRouteEntrySize;
 
@@ -138,16 +140,37 @@ int resolve_peer_reply_route(void *connection, uint64_t peer_id, void **transpor
             return 8;
         }
 
-        if (transport_out != nullptr) {
-            *transport_out = transport;
-        }
-        if (route_out != nullptr) {
-            *route_out = route;
-        }
-        return 0;
+        if (found_route != nullptr)
+            return 9;
+        found_route = route;
+        if (!require_unique)
+            break;
     }
 
-    return 7;
+    if (found_route == nullptr)
+        return 7;
+    if (transport_out != nullptr)
+        *transport_out = transport;
+    if (route_out != nullptr)
+        *route_out = found_route;
+    return 0;
+}
+
+bool read_peer_reply_route(void *connection, uint64_t peer_id, sockaddr_storage *route, char *error,
+                           int error_capacity) {
+    const sockaddr *address = nullptr;
+    const int result = resolve_peer_reply_route(connection, peer_id, nullptr, &address, true);
+    if (result == 7)
+        return write_error(error, error_capacity, "The engine has no UDP route for this peer");
+    if (result == 9)
+        return write_error(error, error_capacity, "The engine has multiple UDP routes for this peer");
+    if (result != 0)
+        return write_formatted_error(error, error_capacity, "The engine peer route is invalid (status %lu)",
+                                     static_cast<unsigned long>(result));
+
+    *route = {};
+    std::memcpy(route, address, address->sa_family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6));
+    return true;
 }
 
 int send_connect_reply(void *connection, uint64_t peer_id) {

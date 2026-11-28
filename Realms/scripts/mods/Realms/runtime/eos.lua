@@ -1,6 +1,7 @@
 local mod = get_mod("Realms")
 local ffi = Mods.lua.ffi
 local Native = mod:io_dofile("Realms/scripts/mods/Realms/runtime/native")
+local InviteCode = mod:io_dofile("Realms/scripts/mods/Realms/protocol/invite_code")
 local Eos = {}
 Eos.STATES = {
 	stopped = 0,
@@ -21,12 +22,14 @@ Eos.EVENT_TYPES = {
 	code_resolved = 20,
 	code_failed = 21,
 	log = 22,
+	rooms_found = 23,
+	rooms_failed = 24,
 }
 Eos.CODE_ERRORS = {
 	not_found = 1,
 }
-Eos.CODE_LENGTH = 6
-Eos.CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+Eos.CODE_LENGTH = InviteCode.LENGTH
+Eos.CODE_ALPHABET = InviteCode.ALPHABET
 local ERROR_CAPACITY = 1024
 
 if not pcall(ffi.typeof, "RealmsEos_CDEF") then
@@ -61,15 +64,28 @@ if not pcall(ffi.typeof, "RealmsEos_CDEF") then
 		void RealmsRuntime_EosStopHost(void);
 		void RealmsRuntime_EosSetInvitesOpen(int open);
 		void RealmsRuntime_EosSetPasswordRequired(int required);
-		int RealmsRuntime_EosResolveCode(const char *code, char *error, int error_capacity);
+		int RealmsRuntime_EosResolveCodeRequest(uint32_t request_id, const char *code, char *error, int error_capacity);
+		void RealmsRuntime_EosCancelSearch(uint32_t request_id);
 		int RealmsRuntime_EosConnect(const char *remote_id, const char *game_peer_id, int password_supplied, char *error, int error_capacity);
 		void RealmsRuntime_EosDisconnect(void);
 		int RealmsRuntime_EosPollEvent(RealmsEosEvent *event, char *error, int error_capacity);
 		int RealmsRuntime_EosStatus(RealmsEosStatus *status, char *error, int error_capacity);
+		int RealmsRuntime_EosSetRoomAdvertisement(int publicly_listed, const char* payload, char* error, int error_capacity);
+		int RealmsRuntime_EosSearchRoomsWithFilters(uint32_t request_id, uint32_t max_results, int32_t password_required,
+			const char* mission_ids, uint32_t mission_ids_len, uint32_t mission_exclude, uint32_t difficulty_mask,
+			uint32_t region_mask, char* error, int error_capacity);
+		int RealmsRuntime_EosReadRoom(uint32_t request_id, uint32_t index, char* remote, int remote_capacity,
+			char* payload, int payload_capacity, char* error, int error_capacity);
 		typedef struct { int unused; } RealmsEos_CDEF;
 	]])
 end
 
+-- REALMS_EOS_ID_CAPACITY and REALMS_EOS_ROOM_PAYLOAD_CAPACITY in darktide_realms.h.
+-- 62 advertisement attributes, 64-byte keys, Realms' 900-byte values, TAB/LF, then NUL.
+local ROOM_REMOTE_CAPACITY = 33
+local ROOM_PAYLOAD_CAPACITY = (64 - 2) * (64 + 900 + 2) + 1
+local room_payload = ffi.new("char[?]", ROOM_PAYLOAD_CAPACITY)
+local room_remote = ffi.new("char[?]", ROOM_REMOTE_CAPACITY)
 local error_buffer = ffi.new("char[?]", ERROR_CAPACITY)
 local event_buffer = ffi.new("RealmsEosEvent")
 -- Reused because status is read every frame while a disabled host still has EOS players.
@@ -80,12 +96,14 @@ local function runtime()
 end
 
 local function command(name, ...)
+	local symbol = runtime()[name]
+
 	local arguments = {...}
 
 	arguments[#arguments + 1] = error_buffer
 	arguments[#arguments + 1] = ERROR_CAPACITY
 
-	if runtime()[name](unpack(arguments)) == 0 then
+	if symbol(unpack(arguments)) == 0 then
 		return false, ffi.string(error_buffer)
 	end
 
@@ -113,11 +131,8 @@ function Eos.available()
 	if not library then
 		return false, load_error
 	end
-	if library.RealmsRuntime_EosAvailable(error_buffer, ERROR_CAPACITY) == 0 then
-		return false, ffi.string(error_buffer)
-	end
 
-	return true
+	return command("RealmsRuntime_EosAvailable")
 end
 
 function Eos.start(display_name)
@@ -146,8 +161,35 @@ function Eos.password_changed(required)
 	runtime().RealmsRuntime_EosSetPasswordRequired(required and 1 or 0)
 end
 
-function Eos.resolve_code(code)
-	return command("RealmsRuntime_EosResolveCode", code)
+function Eos.set_room_advertisement(publicly_listed, payload)
+	return command("RealmsRuntime_EosSetRoomAdvertisement", publicly_listed and 1 or 0, payload or "")
+end
+
+function Eos.search_rooms(request_id, max_results, encoded_filters)
+	local mission_ids = encoded_filters.mission_ids
+
+	return command("RealmsRuntime_EosSearchRoomsWithFilters", request_id, max_results,
+		encoded_filters.password_required, mission_ids, #mission_ids, encoded_filters.mission_exclude,
+		encoded_filters.difficulty_mask, encoded_filters.region_mask)
+end
+
+function Eos.read_room(request_id, index)
+	local read, read_error = command("RealmsRuntime_EosReadRoom", request_id, index,
+		room_remote, ROOM_REMOTE_CAPACITY, room_payload, ROOM_PAYLOAD_CAPACITY)
+
+	if not read then
+		return nil, read_error
+	end
+
+	return {remote = ffi.string(room_remote), payload = ffi.string(room_payload)}
+end
+
+function Eos.resolve_code(request_id, code)
+	return command("RealmsRuntime_EosResolveCodeRequest", request_id, code)
+end
+
+function Eos.cancel_search(request_id)
+	runtime().RealmsRuntime_EosCancelSearch(request_id)
 end
 
 function Eos.connect(remote_id, password_submitted)

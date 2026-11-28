@@ -2,6 +2,7 @@
 
 #include "realms_internal.h"
 
+#include <ws2tcpip.h>
 #include <array>
 #include <condition_variable>
 #include <cstdint>
@@ -47,6 +48,8 @@ enum class BridgeSendResult {
     Failed,
 };
 
+struct BridgePeer;
+
 class BridgeTransport {
 public:
     virtual ~BridgeTransport() = default;
@@ -57,6 +60,8 @@ public:
     virtual BridgeSendResult send(uint64_t link, const void *data, uint32_t size, bool reliable, int *code) = 0;
     virtual void close(uint64_t link, const char *reason) = 0;
     virtual void host_stopped() {}
+    // Called on the game thread under the bridge mutex after matching the engine route.
+    virtual bool peer_origin(const BridgePeer &peer, RealmsPeerOrigin *origin, char *error, int error_capacity) const;
 };
 
 inline constexpr size_t kBridgeMaximumDatagram = 65536;
@@ -119,7 +124,7 @@ public:
     bool has_peers() const { return !peers_.empty(); }
 
     bool start_host(bool password_required, char *error, int error_capacity);
-    void stop_host(const char *reason);
+    void stop_host(const char *reason, bool end_session = false);
     bool hosting() const { return hosting_; }
     void set_password_required(bool required) { password_required_ = required; }
     void disconnect_client(const char *reason);
@@ -139,11 +144,17 @@ public:
     uint16_t client_port() const;
 
 private:
+    friend bool resolve_bridge_peer_origin(uint64_t game_peer, const sockaddr_storage &route, RealmsPeerOrigin *origin,
+                                           char *error, int error_capacity);
+
     struct HostRoute {
         uint64_t game_peer;
         std::string remote;
         SOCKET socket;
+        sockaddr_in6 endpoint;
     };
+
+    void retire_host_route(const HostRoute &route);
 
     bool send(BridgePeer &peer, const void *data, uint32_t size, bool reliable);
     bool send_datagram(BridgePeer &peer, const uint8_t *data, uint32_t size);
@@ -157,7 +168,12 @@ private:
     std::mutex mutex_;
     std::condition_variable wake_;
     std::vector<BridgePeer> peers_;
+    struct RetiredEndpoint {
+        uint64_t game_peer;
+        sockaddr_in6 endpoint;
+    };
     std::vector<HostRoute> routes_;
+    std::vector<RetiredEndpoint> retired_endpoints_;
     std::deque<BridgeEvent> events_;
     bool event_overflow_ = false;
     bool hosting_ = false;
@@ -168,6 +184,10 @@ private:
     std::vector<uint8_t> buffer_;
     std::vector<uint8_t> staged_;
 };
+
+// Looks up the engine's source endpoint in both bridge registries; only a non-bridge route is IP.
+bool resolve_bridge_peer_origin(uint64_t game_peer, const sockaddr_storage &route, RealmsPeerOrigin *origin,
+                                char *error, int error_capacity);
 
 // Every bridge registers itself so engine-side peer teardown reaches each transport.
 void release_bridge_peer(uint64_t game_peer);

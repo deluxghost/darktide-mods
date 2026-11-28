@@ -139,6 +139,7 @@ local function snapshot_data()
 		finalizing = state.finalizing,
 		loadout_changes_allowed = Session.configured_loadout_changes_allowed(),
 		max_members = connection:max_members(),
+		room_visibility = Session.room_visibility(),
 		mission_name = state.mission_name,
 		ready_peer_ids = ready_peer_ids(),
 		revision = state.revision,
@@ -214,7 +215,14 @@ end
 
 local function apply_snapshot(data)
 	if data.revision < state.revision then
-		return
+		return true
+	end
+
+	local applied, apply_error = Session.apply_remote_server_settings(data.max_members,
+		data.loadout_changes_allowed, data.room_visibility)
+
+	if not applied then
+		return false, apply_error
 	end
 	if data.revision > state.revision
 		and state.phase ~= "client_booting"
@@ -233,7 +241,6 @@ local function apply_snapshot(data)
 	state.revision = data.revision
 	state.finalizing = data.finalizing
 	state.mission_name = data.mission_name
-	Session.apply_remote_server_settings(data.max_members, data.loadout_changes_allowed)
 
 	if data.started then
 		state.phase = "started"
@@ -245,6 +252,8 @@ local function apply_snapshot(data)
 			and Managers.time:time("main") + data.countdown_remaining_ms / 1000
 			or nil
 	end
+
+	return true
 end
 
 function Preparation.stop()
@@ -420,9 +429,7 @@ local function receive_snapshot(channel_id, peer_id, data)
 		return true
 	end
 
-	apply_snapshot(data)
-
-	return true
+	return apply_snapshot(data)
 end
 
 function Preparation.local_ready()

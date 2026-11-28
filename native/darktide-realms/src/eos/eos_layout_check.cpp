@@ -45,21 +45,29 @@ CHECK_CONSTANT(kNotFound, EOS_EResult::EOS_NotFound);
 CHECK_CONSTANT(kOperationWillRetry, EOS_EResult::EOS_OperationWillRetry);
 CHECK_CONSTANT(kLimitExceeded, EOS_EResult::EOS_LimitExceeded);
 CHECK_CONSTANT(kDuplicateNotAllowed, EOS_EResult::EOS_DuplicateNotAllowed);
+CHECK_CONSTANT(kLobbyInvalidSession, EOS_EResult::EOS_Lobby_InvalidSession);
 CHECK_CONSTANT(kTrue, EOS_TRUE);
 CHECK_CONSTANT(kFalse, EOS_FALSE);
 CHECK_CONSTANT(kInvalidNotificationId, EOS_INVALID_NOTIFICATIONID);
 CHECK_CONSTANT(kProductUserIdMaxLength, EOS_PRODUCTUSERID_MAX_LENGTH);
 CHECK_CONSTANT(kP2PMaxPacketSize, EOS_P2P_MAX_PACKET_SIZE);
+CHECK_CONSTANT(kLobbyMaxSearchResults, EOS_LOBBY_MAX_SEARCH_RESULTS);
+CHECK_CONSTANT(kLobbyMaxAttributes, EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES);
+CHECK_CONSTANT(kLobbyMaxAttributeNameLength, EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH);
 CHECK_CONSTANT(kPlatformFlagDisableOverlay, EOS_PF_DISABLE_OVERLAY);
 CHECK_CONSTANT(kPlatformFlagDisableSocialOverlay, EOS_PF_DISABLE_SOCIAL_OVERLAY);
 CHECK_CONSTANT(kExternalCredentialDeviceIdAccessToken, EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN);
 CHECK_CONSTANT(kPacketUnreliableUnordered, EOS_EPacketReliability::EOS_PR_UnreliableUnordered);
 CHECK_CONSTANT(kPacketReliableOrdered, EOS_EPacketReliability::EOS_PR_ReliableOrdered);
 CHECK_CONSTANT(kRelayAllowRelays, EOS_ERelayControl::EOS_RC_AllowRelays);
+CHECK_CONSTANT(kP2PClosedByLocalUser, EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
 CHECK_CONSTANT(kLobbyPermissionPublicAdvertised, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+CHECK_CONSTANT(kLobbyPermissionJoinViaPresence, EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE);
 CHECK_CONSTANT(kAttributeString, EOS_EAttributeType::EOS_AT_STRING);
 CHECK_CONSTANT(kLobbyAttributePublic, EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC);
 CHECK_CONSTANT(kComparisonEqual, EOS_EComparisonOp::EOS_CO_EQUAL);
+CHECK_CONSTANT(kComparisonAnyOf, EOS_EComparisonOp::EOS_CO_ANYOF);
+CHECK_CONSTANT(kComparisonNotAnyOf, EOS_EComparisonOp::EOS_CO_NOTANYOF);
 CHECK_CONSTANT(kApplicationForeground, EOS_EApplicationStatus::EOS_AS_Foreground);
 CHECK_CONSTANT(kNetworkOnline, EOS_ENetworkStatus::EOS_NS_Online);
 CHECK_CONSTANT(kLogCategoryAll, EOS_ELogCategory::EOS_LC_ALL_CATEGORIES);
@@ -316,6 +324,17 @@ CHECK_SIZE(LobbyModificationAddAttributeOptions, EOS_LobbyModification_AddAttrib
 CHECK_FIELD(LobbyModificationAddAttributeOptions, EOS_LobbyModification_AddAttributeOptions, Attribute);
 CHECK_FIELD(LobbyModificationAddAttributeOptions, EOS_LobbyModification_AddAttributeOptions, Visibility);
 
+CHECK_VERSION(LobbyModificationRemoveAttributeOptions, EOS_LOBBYMODIFICATION_REMOVEATTRIBUTE_API_LATEST);
+CHECK_EXACT_SIZE(LobbyModificationRemoveAttributeOptions, EOS_LobbyModification_RemoveAttributeOptions);
+CHECK_SIZE(LobbyModificationRemoveAttributeOptions, EOS_LobbyModification_RemoveAttributeOptions);
+CHECK_FIELD(LobbyModificationRemoveAttributeOptions, EOS_LobbyModification_RemoveAttributeOptions, ApiVersion);
+CHECK_FIELD(LobbyModificationRemoveAttributeOptions, EOS_LobbyModification_RemoveAttributeOptions, Key);
+
+CHECK_VERSION(LobbySearchSetLobbyIdOptions, EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST);
+CHECK_EXACT_SIZE(LobbySearchSetLobbyIdOptions, EOS_LobbySearch_SetLobbyIdOptions);
+CHECK_FIELD(LobbySearchSetLobbyIdOptions, EOS_LobbySearch_SetLobbyIdOptions, ApiVersion);
+CHECK_FIELD(LobbySearchSetLobbyIdOptions, EOS_LobbySearch_SetLobbyIdOptions, LobbyId);
+
 CHECK_VERSION(LobbySearchSetParameterOptions, EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST);
 CHECK_SIZE(LobbySearchSetParameterOptions, EOS_LobbySearch_SetParameterOptions);
 CHECK_FIELD(LobbySearchSetParameterOptions, EOS_LobbySearch_SetParameterOptions, Parameter);
@@ -338,6 +357,21 @@ CHECK_FIELD(LobbySearchCopySearchResultByIndexOptions, EOS_LobbySearch_CopySearc
 
 CHECK_VERSION(LobbyDetailsGetLobbyOwnerOptions, EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST);
 CHECK_SIZE(LobbyDetailsGetLobbyOwnerOptions, EOS_LobbyDetails_GetLobbyOwnerOptions);
+
+CHECK_VERSION(LobbyAttribute, EOS_LOBBY_ATTRIBUTE_API_LATEST);
+CHECK_SIZE(LobbyAttribute, EOS_Lobby_Attribute);
+CHECK_FIELD(LobbyAttribute, EOS_Lobby_Attribute, ApiVersion);
+CHECK_FIELD(LobbyAttribute, EOS_Lobby_Attribute, Data);
+CHECK_FIELD(LobbyAttribute, EOS_Lobby_Attribute, Visibility);
+
+CHECK_VERSION(LobbyDetailsGetAttributeCountOptions, EOS_LOBBYDETAILS_GETATTRIBUTECOUNT_API_LATEST);
+CHECK_SIZE(LobbyDetailsGetAttributeCountOptions, EOS_LobbyDetails_GetAttributeCountOptions);
+CHECK_FIELD(LobbyDetailsGetAttributeCountOptions, EOS_LobbyDetails_GetAttributeCountOptions, ApiVersion);
+
+CHECK_VERSION(LobbyDetailsCopyAttributeByIndexOptions, EOS_LOBBYDETAILS_COPYATTRIBUTEBYINDEX_API_LATEST);
+CHECK_SIZE(LobbyDetailsCopyAttributeByIndexOptions, EOS_LobbyDetails_CopyAttributeByIndexOptions);
+CHECK_FIELD(LobbyDetailsCopyAttributeByIndexOptions, EOS_LobbyDetails_CopyAttributeByIndexOptions, ApiVersion);
+CHECK_FIELD(LobbyDetailsCopyAttributeByIndexOptions, EOS_LobbyDetails_CopyAttributeByIndexOptions, AttrIndex);
 
 // Every symbol the runtime resolves must exist in the official headers.
 #define CHECK_SYMBOL(member, symbol, signature) [[maybe_unused]] constexpr auto *member##_symbol = &::symbol;

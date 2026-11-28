@@ -1,4 +1,5 @@
 local mod = get_mod("Realms")
+local RoomName = mod:io_dofile("Realms/scripts/mods/Realms/protocol/room_name")
 
 local function validate_listen_port(value)
 	if value == "" then
@@ -21,10 +22,15 @@ return {
 				type = "button",
 				button_text = "join_server_button",
 				button_trigger = "pressed",
-				function_name = "open_join_view",
+				function_name = "open_lobby_view",
 			},
 			{
 				setting_id = "hide_join_server_address",
+				type = "checkbox",
+				default_value = false,
+			},
+			{
+				setting_id = "show_room_names",
 				type = "checkbox",
 				default_value = false,
 			},
@@ -65,9 +71,21 @@ return {
 						default_value = false,
 					},
 					{
-						setting_id = "private_mode",
-						type = "checkbox",
-						default_value = false,
+						setting_id = "room_name",
+						type = "text",
+						default_value = "",
+						max_length = RoomName.MAX_CHARACTERS,
+						validate = RoomName.valid,
+					},
+					{
+						setting_id = "room_visibility",
+						type = "dropdown",
+						default_value = "private",
+						options = {
+							{text = "room_visibility_public", value = "public"},
+							{text = "room_visibility_private", value = "private"},
+							{text = "room_visibility_locked", value = "locked"},
+						},
 					},
 					{
 						setting_id = "max_players",

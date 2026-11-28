@@ -1,4 +1,11 @@
 local mod = get_mod("Realms")
+local private_mode = mod:get("private_mode")
+
+if private_mode ~= nil then
+	mod:set("room_visibility", private_mode and "locked" or mod:get("room_visibility"))
+	mod:set("private_mode", nil)
+end
+
 local LocalMechanismVerificationState = require("scripts/multiplayer/connection/local_states/local_mechanism_verification_state")
 local LoadingManager = require("scripts/managers/loading/loading_manager")
 local MechanismManager = require("scripts/managers/mechanism/mechanism_manager")
@@ -50,12 +57,15 @@ mod.set_compat_tag = function (owner_mod, tag)
 	return CompatTags.set(owner_mod, tag)
 end
 
+local Admission = mod:io_dofile("Realms/scripts/mods/Realms/core/admission")
+mod._admission = Admission
 local Session = mod:io_dofile("Realms/scripts/mods/Realms/core/session")
 mod._session = Session
 local Steam = mod:io_dofile("Realms/scripts/mods/Realms/core/steam")
 mod._steam = Steam
 local Eos = mod:io_dofile("Realms/scripts/mods/Realms/core/eos")
 mod._eos = Eos
+
 mod.queue_mission_transition = function (owner_mod, mission_context)
 	return Session.queue_mission_transition(owner_mod, mission_context)
 end
@@ -74,6 +84,7 @@ local SystemMenu = mod:io_dofile("Realms/scripts/mods/Realms/views/system_menu")
 local ViewPackages = mod:io_dofile("Realms/scripts/mods/Realms/views/view_packages")
 
 mod:io_dofile("Realms/scripts/mods/Realms/views/join_view/register")
+mod:io_dofile("Realms/scripts/mods/Realms/views/lobby_view/register")
 mod:io_dofile("Realms/scripts/mods/Realms/views/preparation_view/register")
 
 LoadingClients.install(Session, Preparation)
@@ -337,7 +348,16 @@ mod.on_setting_changed = function (setting_id)
 		return
 	end
 
-	if setting_id ~= "private_mode" and setting_id ~= "max_players" and setting_id ~= "server_password" then
+	if setting_id == "room_visibility" then
+		local applied, apply_error = Admission.set_visibility(mod:get("room_visibility"))
+
+		if not applied then
+			mod:error("%s %s", mod:localize("settings_apply_failed"), apply_error)
+		end
+
+		return
+	end
+	if setting_id ~= "enable_crossplay" and setting_id ~= "max_players" and setting_id ~= "server_password" then
 		return
 	end
 
@@ -345,7 +365,7 @@ mod.on_setting_changed = function (setting_id)
 
 	if not applied then
 		mod:error("%s %s", mod:localize("settings_apply_failed"), apply_error)
-	elseif setting_id == "server_password" then
+	else
 		Steam.settings_changed()
 		Eos.settings_changed()
 	end

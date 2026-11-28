@@ -18,6 +18,7 @@ constexpr int kReceiveBatch = 32;
 constexpr const char *kJoinArgument = "+realms_join steam:1:";
 constexpr int kJoinCallbackId = 337;
 constexpr int kPresenceCallbackId = 336;
+constexpr int kSteamFriendRelationshipFriend = 3;
 
 struct JoinRequest {
     uint64_t friend_id;
@@ -62,6 +63,7 @@ struct SteamApi {
     void(__cdecl *unregister_callback)(void *) = nullptr;
     bool(__cdecl *set_presence)(void *, const char *, const char *) = nullptr;
     const char *(__cdecl *get_presence)(void *, uint64_t, const char *) = nullptr;
+    int(__cdecl *get_friend_relationship)(void *, uint64_t) = nullptr;
     bool(__cdecl *invite)(void *, uint64_t, const char *) = nullptr;
     int(__cdecl *launch_command)(void *, char *, int) = nullptr;
 };
@@ -86,6 +88,7 @@ public:
         g_steam.sockets->CloseConnection(static_cast<HSteamNetConnection>(link), 0, reason, false);
     }
     void host_stopped() override;
+    bool peer_origin(const BridgePeer &peer, RealmsPeerOrigin *origin, char *error, int error_capacity) const override;
 };
 
 SteamTransport g_transport;
@@ -128,6 +131,25 @@ bool parse_id(const char *text, uint64_t *id) {
     if (errno != 0 || end == text || *end != '\0' || !steam_id.IsValid() || !steam_id.BIndividualAccount())
         return false;
     *id = value;
+    return true;
+}
+
+bool SteamTransport::peer_origin(const BridgePeer &peer, RealmsPeerOrigin *origin, char *error,
+                                 int error_capacity) const {
+    if (!g_initialized_steam || g_listen == 0 || peer.link > UINT32_MAX)
+        return write_error(error, error_capacity, "The Steam host connection is unavailable");
+
+    SteamNetConnectionInfo_t info{};
+    uint64_t remote_id = 0;
+    if (!g_steam.sockets->GetConnectionInfo(static_cast<HSteamNetConnection>(peer.link), &info) ||
+        info.m_hListenSocket != g_listen || info.m_eState != k_ESteamNetworkingConnectionState_Connected ||
+        (info.m_nFlags & k_nSteamNetworkConnectionInfoFlags_Unauthenticated) != 0 ||
+        !parse_id(peer.remote.c_str(), &remote_id) || info.m_identityRemote.GetSteamID64() != remote_id)
+        return write_error(error, error_capacity, "No authenticated Steam identity matches the live connection");
+
+    // The game's Friends interface queries the host's own account, not the lobby or remote client's list.
+    origin->transport = REALMS_PEER_TRANSPORT_STEAM;
+    origin->steam_friend = g_steam.get_friend_relationship(g_steam.friends, remote_id) == kSteamFriendRelationshipFriend;
     return true;
 }
 
@@ -249,6 +271,8 @@ bool initialize_steam(char *error, int capacity) {
         !load_export(module, "SteamAPI_UnregisterCallback", &g_steam.unregister_callback, error, capacity) ||
         !load_export(module, "SteamAPI_ISteamFriends_SetRichPresence", &g_steam.set_presence, error, capacity) ||
         !load_export(module, "SteamAPI_ISteamFriends_GetFriendRichPresence", &g_steam.get_presence, error, capacity) ||
+        !load_export(module, "SteamAPI_ISteamFriends_GetFriendRelationship", &g_steam.get_friend_relationship, error,
+                     capacity) ||
         !load_export(module, "SteamAPI_ISteamFriends_InviteUserToGame", &g_steam.invite, error, capacity) ||
         !load_export(module, "SteamAPI_ISteamApps_GetLaunchCommandLine", &g_steam.launch_command, error, capacity))
         return false;

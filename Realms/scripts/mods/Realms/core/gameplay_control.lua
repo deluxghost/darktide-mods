@@ -121,6 +121,7 @@ function GameplayControl.install(session, preparation, session_control)
 		local sent, send_error = SessionControl.send_to_client(channel_id, GameplayControlProtocol.NAME, "server_settings", {
 			loadout_changes_allowed = Session.configured_loadout_changes_allowed(),
 			max_members = Session.max_members(),
+			room_visibility = Session.room_visibility(),
 		})
 
 		if not sent then
@@ -137,7 +138,7 @@ function GameplayControl.install(session, preparation, session_control)
 	end)
 
 	GameplayControl.register_client_handler("server_settings", function (channel_id, peer_id, data)
-		local applied, apply_error = Session.apply_remote_server_settings(data.max_members, data.loadout_changes_allowed)
+		local applied, apply_error = Session.apply_remote_server_settings(data.max_members, data.loadout_changes_allowed, data.room_visibility)
 
 		if not applied then
 			return false, apply_error
@@ -275,6 +276,7 @@ function GameplayControl.broadcast_server_settings()
 		local sent, send_error = SessionControl.send_to_peer(peer_id, GameplayControlProtocol.NAME, "server_settings", {
 			loadout_changes_allowed = Session.configured_loadout_changes_allowed(),
 			max_members = Session.max_members(),
+			room_visibility = Session.room_visibility(),
 		})
 
 		if not sent then

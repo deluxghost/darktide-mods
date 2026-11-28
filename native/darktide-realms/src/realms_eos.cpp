@@ -6,14 +6,17 @@
 #include <chrono>
 #include <deque>
 #include <iterator>
-#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
+#include <memory>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #if __has_include("realms_eos_config.h")
@@ -37,16 +40,43 @@ namespace {
 constexpr const wchar_t *kSdkLibrary = L"EOSSDK-Win64-Shipping.dll";
 constexpr const char *kSocketName = "realms";
 constexpr const char *kLobbyBucket = "realms:1";
-constexpr const char *kCodeAttribute = "code";
+constexpr const char *kInviteLobbyPrefix = "realms-invite-1-";
+constexpr const char *kCodeAttribute = "CODE";
+constexpr const char *kPublicAttribute = "PUBLIC";
+constexpr const char *kRoomSchemaAttribute = "ROOM_SCHEMA";
+constexpr const char *kRoomSchema = "1";
+constexpr const char *kJoinableAttribute = "JOINABLE";
+constexpr const char *kPasswordRequiredAttribute = "PASSWORD_REQUIRED";
+constexpr const char *kMissionAttribute = "MISSION";
+constexpr const char *kDifficultyGroupAttribute = "DIFFICULTY_GROUP";
+constexpr const char *kDifficultyGroups[] = {"uprising", "malice", "heresy", "damnation", "auric",
+                                            "havoc_1_29", "havoc_30_34", "havoc_35_39", "havoc_40_plus", "nonstandard"};
+constexpr uint32_t kDifficultyMask = (uint32_t{1} << std::size(kDifficultyGroups)) - 1;
+constexpr const char *kRegionAttribute = "REGION";
+// Matches the bit order in protocol/room_region.lua, including failed/unavailable measurements.
+constexpr const char *kRegions[] = {"unknown", "afr-south", "ap-central", "ap-north", "ap-south", "eu", "hk",
+                                   "mei", "sa", "us-east", "us-west"};
+constexpr uint32_t kRegionMask = (uint32_t{1} << std::size(kRegions)) - 1;
+constexpr size_t kMissionIdMaxSize = REALMS_EOS_MISSION_ID_MAX_BYTES;
+constexpr size_t kRoomMaxAttributes = REALMS_EOS_ROOM_MAX_ATTRIBUTES;
+constexpr size_t kRoomMaxKeySize = REALMS_EOS_ROOM_MAX_KEY_BYTES;
+constexpr size_t kRoomMaxValueSize = REALMS_EOS_ROOM_MAX_VALUE_BYTES;
+constexpr size_t kRoomMaxPacketSize = REALMS_EOS_ROOM_PAYLOAD_CAPACITY - 1;
+constexpr uint32_t kRoomMaxResults = eos::kLobbyMaxSearchResults;
+static_assert(kRoomMaxAttributes + 2 == eos::kLobbyMaxAttributes); // Keep the packet budget; CODE stays reserved.
+static_assert(kRoomMaxKeySize == eos::kLobbyMaxAttributeNameLength);
+static_assert(kRoomMaxPacketSize == kRoomMaxAttributes * (kRoomMaxKeySize + kRoomMaxValueSize + 2));
 constexpr const char *kCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 constexpr size_t kDisplayNameLimit = 32;
 constexpr int kReceiveBatch = 256;
 constexpr auto kActiveWait = std::chrono::milliseconds(1);
 constexpr auto kIdleWait = std::chrono::milliseconds(16);
 constexpr uint64_t kStopTimeoutMs = 1500;
+constexpr uint64_t kLobbyRetryMs = 5000;
 constexpr uint64_t kSignInRetryMs = 30000;
 
 using Command = std::function<void()>;
+using RoomAttributes = std::map<std::string, std::string>;
 
 class EosTransport final : public BridgeTransport {
 public:
@@ -55,6 +85,7 @@ public:
     BridgeSendResult send(uint64_t link, const void *data, uint32_t size, bool reliable, int *code) override;
     void close(uint64_t link, const char *reason) override;
     void host_stopped() override;
+    bool peer_origin(const BridgePeer &peer, RealmsPeerOrigin *origin, char *error, int error_capacity) const override;
 };
 
 struct Snapshot {
@@ -83,6 +114,25 @@ uint64_t g_next_link = 1;
 std::vector<std::string> g_pending_closes;
 Snapshot g_snapshot;
 bool g_accepting = false;
+bool g_room_public = false;
+RoomAttributes g_room_attributes;
+uint64_t g_lobby_generation = 0; // Host lifetime, unaffected by lock or metadata changes.
+uint64_t g_lobby_revision = 0;
+bool g_lobby_dirty = false;
+bool g_lobby_announce_code = false;
+std::string g_announced_lobby_id;
+
+struct RoomResult {
+    std::string remote;
+    std::string payload;
+};
+
+uint32_t g_active_room_search = 0;
+uint32_t g_active_code_lookup = 0;
+uint32_t g_room_event_request = 0;
+uint32_t g_code_event_request = 0;
+uint32_t g_room_snapshot_request = 0;
+std::vector<RoomResult> g_room_snapshot;
 
 // Worker-thread only.
 eos::HPlatform g_platform = nullptr;
@@ -95,10 +145,38 @@ eos::NotificationId g_auth_expiration = eos::kInvalidNotificationId;
 eos::NotificationId g_connection_request = eos::kInvalidNotificationId;
 eos::NotificationId g_connection_established = eos::kInvalidNotificationId;
 eos::NotificationId g_connection_closed = eos::kInvalidNotificationId;
-std::string g_lobby_id;
-bool g_lobby_pending = false;
-bool g_lobby_destroy_pending = false;
-uint64_t g_lobby_generation = 0;
+struct LobbyRecord {
+    bool invite = false;
+    std::string id;
+    uint64_t generation = 0;
+    uint64_t attempted_revision = 0;
+    uint64_t failed_revision = 0;
+    uint64_t publish_retry_at = 0;
+    uint64_t destroy_retry_at = 0;
+    std::unordered_set<std::string> published_keys;
+    std::unordered_set<std::string> pending_keys;
+    bool pending = false;
+};
+LobbyRecord g_invite_lobby{true};
+LobbyRecord g_directory_lobby;
+std::string g_lobby_code;
+uint64_t g_lobby_code_generation = 0;
+
+struct RoomSearchFilters {
+    int32_t password_required = -1;
+    std::string mission_ids;
+    bool mission_exclude = false;
+    uint32_t difficulty_mask = 0;
+    uint32_t region_mask = 0;
+};
+
+struct SearchContext {
+    uint32_t request_id;
+    uint32_t max_results;
+    std::string code; // Empty for public room searches.
+    RoomSearchFilters filters; // Every public search has the same fixed admission predicate.
+};
+std::unordered_map<eos::HLobbySearch, SearchContext> g_searches;
 uint64_t g_sign_in_retry_at = 0;
 eos::P2PSocketId g_socket{};
 std::vector<uint8_t> g_receive_buffer(eos::kP2PMaxPacketSize);
@@ -173,10 +251,11 @@ std::string truncate_utf8(const std::string &text, size_t limit) {
 
 // Requires the bridge mutex.
 void event(RealmsEosEventType type, const std::string &remote = {}, const std::string &text = {},
-           const std::string &message = {}, int code = 0) {
+           const std::string &message = {}, int code = 0, uint32_t search_request = 0) {
     BridgeEvent value{};
     value.type = static_cast<BridgeEventType>(type);
     value.code = code;
+    value.port = search_request; // Internal tag for queued search events, never exported.
     value.remote = remote;
     value.text = text;
     value.message = message;
@@ -278,21 +357,103 @@ void EosTransport::close(uint64_t link, const char *) {
         g_pending_closes.push_back(remote);
 }
 
-void create_lobby();
-void destroy_lobby();
+// Requires the bridge mutex; no EOS SDK calls on the caller's thread.
+bool EosTransport::peer_origin(const BridgePeer &peer, RealmsPeerOrigin *origin, char *error,
+                               int error_capacity) const {
+    const auto link = g_links.find(peer.link);
+    if (link == g_links.end() || link->second != peer.remote)
+        return write_error(error, error_capacity, "EOS peer transport identity is no longer available");
+    origin->transport = REALMS_PEER_TRANSPORT_EOS;
+    return true;
+}
 
-// Requires the bridge mutex. A lobby operation that finished for an outdated generation hands the
-// lobby to the current generation, or removes it when invites were closed in the meantime.
-void reconcile_lobby() {
-    g_commands.push_back(g_accepting ? Command(create_lobby) : Command(destroy_lobby));
+// Requires the bridge mutex.
+void lobby_changed() {
+    ++g_lobby_revision;
+    g_lobby_dirty = true;
+    g_bridge.wake().notify_one();
+}
+
+// Requires the bridge mutex. The worker owns any submitted SDK handle until its terminal callback or stop.
+void invalidate_room_search() {
+    g_active_room_search = 0;
+    g_room_event_request = 0;
+    g_room_snapshot_request = 0;
+    g_room_snapshot.clear();
 }
 
 void EosTransport::host_stopped() {
     g_accepting = false;
-    g_commands.push_back(destroy_lobby);
+    g_room_public = false;
+    g_room_attributes.clear();
+    g_lobby_announce_code = false;
+    g_announced_lobby_id.clear();
+    ++g_lobby_generation;
+    lobby_changed();
+    invalidate_room_search();
 }
 
-// ---- Lobby invite codes ----------------------------------------------------------------------
+// ---- Lobby advertisement ---------------------------------------------------------------------
+
+bool valid_room_key(std::string_view key) {
+    if (key.empty() || key.size() > kRoomMaxKeySize || key.front() < 'A' || key.front() > 'Z')
+        return false;
+    return std::all_of(key.begin(), key.end(), [](char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+
+bool valid_room_value(std::string_view value) {
+    return value.size() <= kRoomMaxValueSize && value.find_first_of("\t\n\r\0", 0, 4) == std::string_view::npos &&
+           (value.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
+                                                 static_cast<int>(value.size()), nullptr, 0) != 0);
+}
+
+bool valid_mission_filter(std::string_view missions) {
+    if (missions.empty())
+        return true;
+    std::unordered_set<std::string_view> seen;
+    for (;;) {
+        const size_t separator = missions.find(';');
+        const auto id = missions.substr(0, separator);
+        if (id.empty() || id.size() > kMissionIdMaxSize || !valid_room_value(id) || !seen.insert(id).second)
+            return false;
+        for (size_t i = 0; i < id.size(); ++i) {
+            const auto byte = static_cast<unsigned char>(id[i]);
+            if (byte < 0x20 || byte == 0x7f)
+                return false;
+            if (byte == 0xc2 && i + 1 < id.size() && static_cast<unsigned char>(id[i + 1]) <= 0x9f)
+                return false; // UTF-8 encoding of C1 controls; validity was checked above.
+        }
+        if (separator == std::string_view::npos)
+            return true;
+        missions.remove_prefix(separator + 1);
+    }
+}
+
+bool has_room_schema(const RoomAttributes &attributes) {
+    const auto schema = attributes.find(kRoomSchemaAttribute);
+    return schema != attributes.end() && schema->second == kRoomSchema;
+}
+
+bool parse_room_packet(std::string_view packet, RoomAttributes &attributes) {
+    if (packet.size() > kRoomMaxPacketSize || (!packet.empty() && packet.back() != '\n'))
+        return false;
+    while (!packet.empty()) {
+        const size_t newline = packet.find('\n');
+        const auto line = packet.substr(0, newline);
+        const size_t tab = line.find('\t');
+        if (tab == std::string_view::npos || attributes.size() == kRoomMaxAttributes)
+            return false;
+        const auto key = line.substr(0, tab);
+        const auto value = line.substr(tab + 1);
+        if (!valid_room_key(key) || key == kCodeAttribute || key == kPublicAttribute || !valid_room_value(value) ||
+            !attributes.emplace(key, value).second)
+            return false;
+        packet.remove_prefix(newline + 1);
+    }
+    return true;
+}
 
 void add_string_attribute(eos::HLobbyModification modification, const char *key, const std::string &value,
                           eos::Result *result) {
@@ -310,79 +471,108 @@ void add_string_attribute(eos::HLobbyModification modification, const char *key,
     *result = g_api.lobby_modification_add_attribute(modification, &options);
 }
 
-void host_code_failed(const char *message, eos::Result result) {
-    g_lobby_pending = false;
-    locked_event(REALMS_EOS_EVENT_HOST_CODE_FAILED, {}, {}, std::string(message) + ": " + result_text(result), result);
+bool lobby_missing(eos::Result result) {
+    return result == eos::kNotFound || result == eos::kLobbyInvalidSession;
 }
 
-void publish_lobby_code(uint64_t generation) {
-    {
-        std::lock_guard<std::mutex> lock(g_bridge.mutex());
-        if (!g_accepting || generation != g_lobby_generation) {
-            g_lobby_pending = false;
-            reconcile_lobby();
-            return;
-        }
+void forget_lobby(LobbyRecord &record) {
+    record.id.clear();
+    record.published_keys.clear();
+    record.pending_keys.clear();
+    record.destroy_retry_at = 0;
+}
+
+void lobby_update_finished(LobbyRecord &record, uint64_t revision, eos::Result result, const char *failure,
+                           bool lost_lobby = false) {
+    record.pending = false;
+    if (lost_lobby)
+        forget_lobby(record);
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    if (lost_lobby && record.invite) {
+        g_announced_lobby_id.clear();
+        g_lobby_announce_code = g_accepting;
     }
-    const std::string code = generate_code();
+    const uint64_t desired_revision = record.invite ? g_lobby_generation : g_lobby_revision;
+    if (!g_running.load(std::memory_order_acquire) || !g_accepting ||
+        (!record.invite && !g_room_public) || record.generation != g_lobby_generation || revision != desired_revision)
+        return;
+    if (result != eos::kSuccess) {
+        if (record.failed_revision != revision) {
+            const std::string message = std::string(failure) + ": " + result_text(result);
+            if (record.invite)
+                event(REALMS_EOS_EVENT_HOST_CODE_FAILED, std::to_string(record.generation), {}, message, result);
+            else
+                event(REALMS_EOS_EVENT_LOG, {}, "Realms", message, result);
+        }
+        record.failed_revision = revision;
+        record.publish_retry_at = GetTickCount64() + kLobbyRetryMs;
+        return;
+    }
+    record.failed_revision = 0;
+    if (record.invite && g_lobby_announce_code) {
+        g_lobby_announce_code = false;
+        g_announced_lobby_id = record.id;
+        event(REALMS_EOS_EVENT_HOST_CODE, {}, g_lobby_code, record.id);
+    }
+}
+
+void publish_directory(uint64_t revision, const RoomAttributes &attributes) {
+    auto &record = g_directory_lobby;
     eos::LobbyUpdateLobbyModificationOptions options{};
     options.ApiVersion = eos::LobbyUpdateLobbyModificationOptions::kApiVersion;
     options.LocalUserId = g_local_user;
-    options.LobbyId = g_lobby_id.c_str();
+    options.LobbyId = record.id.c_str();
     eos::HLobbyModification modification = nullptr;
     eos::Result result = g_api.lobby_update_lobby_modification(g_lobby, &options, &modification);
-    add_string_attribute(modification, kCodeAttribute, code, &result);
+    const bool lost_lobby = lobby_missing(result);
+    // Only the directory publishes attributes. Neither record publishes the invite code or its ID.
+    for (const auto &key : record.published_keys) {
+        if (result != eos::kSuccess)
+            break;
+        if (attributes.find(key) != attributes.end())
+            continue;
+        eos::LobbyModificationRemoveAttributeOptions remove{};
+        remove.ApiVersion = eos::LobbyModificationRemoveAttributeOptions::kApiVersion;
+        remove.Key = key.c_str();
+        result = g_api.lobby_modification_remove_attribute(modification, &remove);
+    }
+    add_string_attribute(modification, kPublicAttribute, "1", &result);
+    for (const auto &[key, value] : attributes)
+        add_string_attribute(modification, key.c_str(), value, &result);
     if (result != eos::kSuccess) {
         if (modification)
             g_api.lobby_modification_release(modification);
-        host_code_failed("Could not prepare the EOS invite code", result);
+        lobby_update_finished(record, revision, result, "Could not prepare the EOS room directory", lost_lobby);
         return;
     }
     eos::LobbyUpdateLobbyOptions update{};
     update.ApiVersion = eos::LobbyUpdateLobbyOptions::kApiVersion;
     update.LobbyModificationHandle = modification;
-    auto *context = new std::pair<uint64_t, std::string>(generation, code);
-    g_api.lobby_update_lobby(g_lobby, &update, context, [](const eos::LobbyUpdateLobbyCallbackInfo *info) {
-        std::unique_ptr<std::pair<uint64_t, std::string>> context(
-            static_cast<std::pair<uint64_t, std::string> *>(info->ClientData));
-        g_lobby_pending = false;
-        if (info->ResultCode != eos::kSuccess) {
-            host_code_failed("Could not publish the EOS invite code", info->ResultCode);
+    record.pending_keys.clear();
+    for (const auto &entry : attributes)
+        record.pending_keys.insert(entry.first);
+    record.pending = true;
+    g_api.lobby_update_lobby(g_lobby, &update, &record, [](const eos::LobbyUpdateLobbyCallbackInfo *info) {
+        if (info->ResultCode == eos::kOperationWillRetry)
             return;
-        }
-        std::lock_guard<std::mutex> lock(g_bridge.mutex());
-        if (!g_accepting || context->first != g_lobby_generation) {
-            reconcile_lobby();
-            return;
-        }
-        // The lobby id travels in the message so test runs can be matched against the portal.
-        event(REALMS_EOS_EVENT_HOST_CODE, {}, context->second, g_lobby_id);
+        auto &record = *static_cast<LobbyRecord *>(info->ClientData);
+        // A superseded revision may still have changed this directory's actual attributes.
+        if (info->ResultCode == eos::kSuccess)
+            record.published_keys.swap(record.pending_keys);
+        record.pending_keys.clear();
+        lobby_update_finished(record, record.attempted_revision, info->ResultCode,
+                              "Could not publish the EOS room directory", lobby_missing(info->ResultCode));
     });
     g_api.lobby_modification_release(modification);
 }
 
-void create_lobby() {
-    uint64_t generation = 0;
-    {
-        std::lock_guard<std::mutex> lock(g_bridge.mutex());
-        if (!g_accepting)
-            return;
-        generation = g_lobby_generation;
-    }
-    if (g_lobby_pending || g_local_user == nullptr)
-        return;
-    if (!g_lobby_id.empty()) {
-        g_lobby_pending = true;
-        publish_lobby_code(generation);
-        return;
-    }
+void create_lobby(LobbyRecord &record, uint64_t generation) {
     eos::LobbyCreateLobbyOptions options{};
     options.ApiVersion = eos::LobbyCreateLobbyOptions::kApiVersion;
     options.LocalUserId = g_local_user;
-    // The lobby only advertises the host, and Realms manages membership itself. A full lobby is not
-    // searchable, so leave room beyond the owner.
+    // Both records only identify the host. Actual game membership stays in Realms.
     options.MaxLobbyMembers = 2;
-    options.PermissionLevel = eos::kLobbyPermissionPublicAdvertised;
+    options.PermissionLevel = record.invite ? eos::kLobbyPermissionJoinViaPresence : eos::kLobbyPermissionPublicAdvertised;
     options.bPresenceEnabled = eos::kFalse;
     options.bAllowInvites = eos::kFalse;
     options.BucketId = kLobbyBucket;
@@ -391,57 +581,300 @@ void create_lobby() {
     options.bEnableJoinById = eos::kFalse;
     options.bRejoinAfterKickRequiresInvite = eos::kFalse;
     options.bCrossplayOptOut = eos::kFalse;
-    g_lobby_pending = true;
-    g_api.lobby_create_lobby(g_lobby, &options, reinterpret_cast<void *>(generation),
-                             [](const eos::LobbyCreateLobbyCallbackInfo *info) {
-                                 if (info->ResultCode != eos::kSuccess) {
-                                     host_code_failed("Could not create the EOS invite lobby", info->ResultCode);
-                                     return;
-                                 }
-                                 g_lobby_id = info->LobbyId ? info->LobbyId : "";
-                                 bool stale = false;
-                                 {
-                                     std::lock_guard<std::mutex> lock(g_bridge.mutex());
-                                     stale = !g_accepting;
-                                 }
-                                 if (stale) {
-                                     g_lobby_pending = false;
-                                     destroy_lobby();
-                                     return;
-                                 }
-                                 publish_lobby_code(reinterpret_cast<uint64_t>(info->ClientData));
-                             });
+    const std::string invite_id = record.invite ? std::string(kInviteLobbyPrefix) + g_lobby_code : std::string();
+    // The directory keeps EOS's random ID, unrelated to the code-derived hidden lookup ID.
+    options.LobbyId = record.invite ? invite_id.c_str() : nullptr;
+    record.generation = generation;
+    record.pending = true;
+    g_api.lobby_create_lobby(g_lobby, &options, &record, [](const eos::LobbyCreateLobbyCallbackInfo *info) {
+        if (info->ResultCode == eos::kOperationWillRetry)
+            return;
+        auto &record = *static_cast<LobbyRecord *>(info->ClientData);
+        const uint64_t revision = record.attempted_revision;
+        if (info->ResultCode != eos::kSuccess || !info->LobbyId || !*info->LobbyId) {
+            const auto result = info->ResultCode == eos::kSuccess ? eos::kNotFound : info->ResultCode;
+            lobby_update_finished(record, revision, result, record.invite ? "Could not create the EOS invite lookup" :
+                                                                          "Could not create the EOS room directory");
+            return;
+        }
+        // Retain even a stale result until this record's reconcile can remove it.
+        record.id = info->LobbyId;
+        record.published_keys.clear();
+        if (!record.invite)
+            record.attempted_revision = 0; // Publish directory metadata on the next worker tick.
+        lobby_update_finished(record, revision, eos::kSuccess, "");
+    });
 }
 
-void destroy_lobby() {
-    if (g_lobby_id.empty() || g_lobby_destroy_pending || g_local_user == nullptr)
-        return;
+void destroy_lobby(LobbyRecord &record) {
     eos::LobbyDestroyLobbyOptions options{};
     options.ApiVersion = eos::LobbyDestroyLobbyOptions::kApiVersion;
     options.LocalUserId = g_local_user;
-    options.LobbyId = g_lobby_id.c_str();
-    g_lobby_destroy_pending = true;
-    locked_event(REALMS_EOS_EVENT_LOG, {}, "Realms", "Destroying invite lobby " + g_lobby_id);
-    g_api.lobby_destroy_lobby(g_lobby, &options, nullptr, [](const eos::LobbyDestroyLobbyCallbackInfo *) {
-        g_lobby_destroy_pending = false;
+    options.LobbyId = record.id.c_str();
+    record.pending = true;
+    g_api.lobby_destroy_lobby(g_lobby, &options, &record, [](const eos::LobbyDestroyLobbyCallbackInfo *info) {
+        if (info->ResultCode == eos::kOperationWillRetry)
+            return;
+        auto &record = *static_cast<LobbyRecord *>(info->ClientData);
+        record.pending = false;
+        if (info->ResultCode == eos::kSuccess || lobby_missing(info->ResultCode)) {
+            forget_lobby(record);
+            record.attempted_revision = 0;
+        } else {
+            // Keep this record's ID until cleanup succeeds; never clear the other record.
+            record.destroy_retry_at = GetTickCount64() + kLobbyRetryMs;
+            locked_event(REALMS_EOS_EVENT_LOG, {}, "Realms", std::string("Could not destroy the EOS ") +
+                         (record.invite ? "invite lookup: " : "room directory: ") + result_text(info->ResultCode),
+                         info->ResultCode);
+        }
     });
-    g_lobby_id.clear();
 }
 
-void resolve_code(const std::string &code) {
-    auto fail = [&](const std::string &message) {
-        locked_event(REALMS_EOS_EVENT_CODE_FAILED, {}, code, message, REALMS_EOS_CODE_ERROR_SERVICE);
-    };
-    if (g_local_user == nullptr) {
-        fail("EOS is not signed in");
+bool lobby_needs_publish(const LobbyRecord &record, uint64_t revision, uint64_t now) {
+    return revision != record.attempted_revision ||
+           (revision == record.failed_revision && now >= record.publish_retry_at);
+}
+
+void reconcile_record(LobbyRecord &record, bool wanted, uint64_t generation, uint64_t revision,
+                      const RoomAttributes &attributes, uint64_t now) {
+    if (record.pending)
+        return;
+    if (!record.id.empty() && (!wanted || generation != record.generation)) {
+        if (now >= record.destroy_retry_at)
+            destroy_lobby(record);
+    } else if (wanted && lobby_needs_publish(record, revision, now)) {
+        record.attempted_revision = revision;
+        if (record.id.empty()) {
+            if (record.invite && g_lobby_code_generation != generation) {
+                g_lobby_code = generate_code();
+                g_lobby_code_generation = generation;
+            }
+            create_lobby(record, generation);
+        } else if (!record.invite) {
+            publish_directory(revision, attributes);
+        }
+    }
+}
+
+// Records are independent. Each record serializes its own create/update/destroy callbacks.
+void reconcile_lobby() {
+    const uint64_t now = GetTickCount64();
+    bool accepting = false;
+    bool publicly_listed = false;
+    uint64_t generation = 0;
+    uint64_t revision = 0;
+    RoomAttributes attributes;
+    {
+        std::lock_guard<std::mutex> lock(g_bridge.mutex());
+        g_lobby_dirty = false;
+        if (!g_lobby || !g_local_user)
+            return;
+        accepting = g_running.load(std::memory_order_acquire) && g_accepting;
+        publicly_listed = accepting && g_room_public;
+        generation = g_lobby_generation;
+        revision = g_lobby_revision;
+        if (publicly_listed && !g_directory_lobby.pending && !g_directory_lobby.id.empty() &&
+            generation == g_directory_lobby.generation && lobby_needs_publish(g_directory_lobby, revision, now))
+            attributes = g_room_attributes;
+    }
+    reconcile_record(g_invite_lobby, accepting, generation, generation, {}, now);
+    reconcile_record(g_directory_lobby, publicly_listed, generation, revision, attributes, now);
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    if (accepting && g_lobby_announce_code && !g_invite_lobby.pending && !g_invite_lobby.id.empty() &&
+        g_invite_lobby.generation == g_lobby_generation) {
+        g_lobby_announce_code = false;
+        g_announced_lobby_id = g_invite_lobby.id;
+        event(REALMS_EOS_EVENT_HOST_CODE, {}, g_lobby_code, g_invite_lobby.id);
+    }
+}
+
+// ---- Lobby searches --------------------------------------------------------------------------
+
+std::string lobby_owner(eos::HLobbyDetails details) {
+    eos::LobbyDetailsGetLobbyOwnerOptions options{};
+    options.ApiVersion = eos::LobbyDetailsGetLobbyOwnerOptions::kApiVersion;
+    return user_text(g_api.lobby_details_get_lobby_owner(details, &options));
+}
+
+bool read_room(eos::HLobbyDetails details, RoomResult &room) {
+    // These APIs enumerate lobby-level attributes, not lobby member attributes.
+    eos::LobbyDetailsGetAttributeCountOptions count_options{};
+    count_options.ApiVersion = eos::LobbyDetailsGetAttributeCountOptions::kApiVersion;
+    const uint32_t count = g_api.lobby_details_get_attribute_count(details, &count_options);
+    if (count > eos::kLobbyMaxAttributes)
+        return false;
+
+    RoomAttributes attributes;
+    bool publicly_listed = false;
+    size_t packet_size = 0;
+    eos::LobbyDetailsCopyAttributeByIndexOptions copy{};
+    copy.ApiVersion = eos::LobbyDetailsCopyAttributeByIndexOptions::kApiVersion;
+    for (uint32_t i = 0; i < count; ++i) {
+        copy.AttrIndex = i;
+        eos::LobbyAttribute *raw = nullptr;
+        const auto result = g_api.lobby_details_copy_attribute_by_index(details, &copy, &raw);
+        const std::unique_ptr<eos::LobbyAttribute, eos::Api::lobby_attribute_release_function> attribute(
+            raw, g_api.lobby_attribute_release);
+        if (result != eos::kSuccess || !attribute || !attribute->Data)
+            return false;
+        const auto &data = *attribute->Data;
+        if (attribute->Visibility != eos::kLobbyAttributePublic || data.ValueType != eos::kAttributeString)
+            continue;
+        if (!data.Key)
+            return false;
+        std::string key(data.Key, strnlen(data.Key, kRoomMaxKeySize + 1));
+        // EOS may canonicalize attribute names; use the wire format's uppercase keys on read.
+        for (char &c : key)
+            if (c >= 'a' && c <= 'z')
+                c = static_cast<char>(c - 'a' + 'A');
+        if (!valid_room_key(key))
+            return false;
+        if (key == kCodeAttribute)
+            continue;
+        if (!data.Value.AsUtf8)
+            return false;
+        const std::string_view value(data.Value.AsUtf8, strnlen(data.Value.AsUtf8, kRoomMaxValueSize + 1));
+        if (key == kPublicAttribute) {
+            if (publicly_listed || value != "1")
+                return false;
+            publicly_listed = true;
+            continue;
+        }
+        packet_size += key.size() + 2 + value.size(); // TAB and LF.
+        if (packet_size > kRoomMaxPacketSize || attributes.size() == kRoomMaxAttributes ||
+            !valid_room_value(value) || !attributes.emplace(key, value).second)
+            return false;
+    }
+    if (!publicly_listed || !has_room_schema(attributes))
+        return false;
+    room.remote = lobby_owner(details);
+    if (!valid_user_text(room.remote.c_str()))
+        return false;
+    room.payload.reserve(packet_size);
+    for (const auto &[key, value] : attributes) {
+        room.payload.append(key);
+        room.payload.push_back('\t');
+        room.payload.append(value);
+        room.payload.push_back('\n');
+    }
+    return true;
+}
+
+// Requires the bridge mutex.
+uint32_t &active_search(const SearchContext &context) {
+    return context.code.empty() ? g_active_room_search : g_active_code_lookup;
+}
+
+bool search_is_active(const SearchContext &context) {
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    return g_running.load(std::memory_order_acquire) && active_search(context) == context.request_id;
+}
+
+void search_finished(const SearchContext &context, eos::Result result, const std::string &message,
+                     const std::string &owner = {}, std::vector<RoomResult> rooms = {}) {
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    auto &active = active_search(context);
+    if (active != context.request_id || !g_running.load(std::memory_order_acquire))
+        return;
+    active = 0;
+    const auto id = context.request_id;
+    const std::string request = std::to_string(id);
+    if (context.code.empty()) {
+        g_room_event_request = id;
+        if (result == eos::kSuccess) {
+            g_room_snapshot = std::move(rooms);
+            g_room_snapshot_request = id;
+            event(REALMS_EOS_EVENT_ROOMS_FOUND, {}, request, {}, static_cast<int>(g_room_snapshot.size()), id);
+        } else {
+            event(REALMS_EOS_EVENT_ROOMS_FAILED, {}, request, message, result, id);
+        }
+    } else {
+        g_code_event_request = id;
+        if (result == eos::kSuccess) {
+            event(REALMS_EOS_EVENT_CODE_RESOLVED, owner, request, {}, 0, id);
+        } else {
+            event(REALMS_EOS_EVENT_CODE_FAILED, {}, request, message,
+                  result == eos::kNotFound ? REALMS_EOS_CODE_ERROR_NOT_FOUND : REALMS_EOS_CODE_ERROR_SERVICE, id);
+        }
+    }
+}
+
+void found_lobbies(const eos::LobbySearchFindCallbackInfo *info) {
+    if (info->ResultCode == eos::kOperationWillRetry)
+        return;
+    const auto search = static_cast<eos::HLobbySearch>(info->ClientData);
+    const auto it = g_searches.find(search);
+    if (it == g_searches.end())
+        return;
+    const SearchContext context = std::move(it->second);
+    g_searches.erase(it);
+    if (!search_is_active(context)) {
+        g_api.lobby_search_release(search);
         return;
     }
+    const bool public_search = context.code.empty();
+    eos::Result result = info->ResultCode;
+    std::string message;
+    std::string owner;
+    std::vector<RoomResult> rooms;
+    if (result == eos::kSuccess) {
+        eos::LobbySearchGetSearchResultCountOptions count_options{};
+        count_options.ApiVersion = eos::LobbySearchGetSearchResultCountOptions::kApiVersion;
+        const uint32_t count = g_api.lobby_search_get_search_result_count(search, &count_options);
+        if (!public_search && count > 1) {
+            result = eos::kDuplicateNotAllowed;
+            message = "Multiple hosts use this EOS invite code (code collision)";
+        } else {
+            for (uint32_t i = 0; i < (std::min)(count, context.max_results); ++i) {
+                eos::LobbySearchCopySearchResultByIndexOptions copy{};
+                copy.ApiVersion = eos::LobbySearchCopySearchResultByIndexOptions::kApiVersion;
+                copy.LobbyIndex = i;
+                eos::HLobbyDetails details = nullptr;
+                const auto copied = g_api.lobby_search_copy_search_result_by_index(search, &copy, &details);
+                if (copied == eos::kSuccess && details) {
+                    if (public_search) {
+                        RoomResult room;
+                        if (read_room(details, room))
+                            rooms.push_back(std::move(room));
+                    } else {
+                        owner = lobby_owner(details);
+                    }
+                }
+                if (details)
+                    g_api.lobby_details_release(details);
+                if (!public_search && copied != eos::kSuccess)
+                    result = copied;
+            }
+            if (!public_search && result == eos::kSuccess && owner.empty())
+                result = eos::kNotFound;
+        }
+    }
+    g_api.lobby_search_release(search);
+    if (result != eos::kSuccess && message.empty()) {
+        if (public_search)
+            message = "EOS room search failed: " + result_text(result);
+        else if (result == eos::kNotFound)
+            message = "No host uses this invite code";
+        else
+            message = "EOS invite search failed: " + result_text(result);
+    }
+    search_finished(context, result, message, owner, std::move(rooms));
+}
+
+void start_search(SearchContext context) {
+    if (!search_is_active(context))
+        return;
+    if (!g_local_user || !g_lobby) {
+        search_finished(context, eos::kNoConnection, "EOS is not signed in");
+        return;
+    }
+    const bool public_search = context.code.empty();
     eos::LobbyCreateLobbySearchOptions options{};
     options.ApiVersion = eos::LobbyCreateLobbySearchOptions::kApiVersion;
-    options.MaxResults = 1;
+    options.MaxResults = context.max_results;
     eos::HLobbySearch search = nullptr;
     eos::Result result = g_api.lobby_create_lobby_search(g_lobby, &options, &search);
-    auto parameter = [&](const char *key, const char *value) {
+    auto parameter = [&](const char *key, const char *value, int32_t comparison = eos::kComparisonEqual) {
         if (result != eos::kSuccess)
             return;
         eos::LobbyAttributeData data{};
@@ -452,60 +885,68 @@ void resolve_code(const std::string &code) {
         eos::LobbySearchSetParameterOptions parameter_options{};
         parameter_options.ApiVersion = eos::LobbySearchSetParameterOptions::kApiVersion;
         parameter_options.Parameter = &data;
-        parameter_options.ComparisonOp = eos::kComparisonEqual;
+        parameter_options.ComparisonOp = comparison;
         result = g_api.lobby_search_set_parameter(search, &parameter_options);
     };
-    parameter(eos::kLobbySearchBucketId, kLobbyBucket);
-    parameter(kCodeAttribute, code.c_str());
+    auto list_parameter = [&](const char *key, const std::string &values, bool exclude = false) {
+        if (values.empty())
+            return;
+        // Lobby ANYOF and NOTANYOF take one semicolon-delimited string per attribute.
+        const auto include_op = values.find(';') == std::string::npos ? eos::kComparisonEqual : eos::kComparisonAnyOf;
+        parameter(key, values.c_str(), exclude ? eos::kComparisonNotAnyOf : include_op);
+    };
+    if (public_search) {
+        parameter(eos::kLobbySearchBucketId, kLobbyBucket);
+        parameter(kPublicAttribute, "1");
+        parameter(kRoomSchemaAttribute, kRoomSchema);
+        parameter(kJoinableAttribute, "1");
+        const auto &filters = context.filters;
+        if (filters.password_required >= 0)
+            parameter(kPasswordRequiredAttribute, filters.password_required == 1 ? "1" : "0");
+        list_parameter(kMissionAttribute, filters.mission_ids, filters.mission_exclude);
+        std::string difficulties;
+        for (size_t i = 0; i < std::size(kDifficultyGroups); ++i) {
+            if ((filters.difficulty_mask & (uint32_t{1} << i)) == 0)
+                continue;
+            if (!difficulties.empty())
+                difficulties.push_back(';');
+            difficulties.append(kDifficultyGroups[i]);
+        }
+        list_parameter(kDifficultyGroupAttribute, difficulties);
+        std::string regions;
+        for (size_t i = 0; i < std::size(kRegions); ++i) {
+            if ((filters.region_mask & (uint32_t{1} << i)) == 0)
+                continue;
+            if (!regions.empty())
+                regions.push_back(';');
+            regions.append(kRegions[i]);
+        }
+        list_parameter(kRegionAttribute, regions);
+    } else if (result == eos::kSuccess) {
+        const std::string invite_id = std::string(kInviteLobbyPrefix) + context.code;
+        eos::LobbySearchSetLobbyIdOptions exact{};
+        exact.ApiVersion = eos::LobbySearchSetLobbyIdOptions::kApiVersion;
+        exact.LobbyId = invite_id.c_str();
+        result = g_api.lobby_search_set_lobby_id(search, &exact);
+    }
     if (result != eos::kSuccess) {
         if (search)
             g_api.lobby_search_release(search);
-        fail("Could not prepare the EOS invite search: " + result_text(result));
+        // A setup error is a service error even if the SDK returns NotFound.
+        search_finished(context, !public_search && result == eos::kNotFound ? eos::kInvalidParameters : result,
+                        std::string("Could not prepare the EOS ") + (public_search ? "room" : "invite") +
+                            " search: " + result_text(result));
+        return;
+    }
+    if (!search_is_active(context)) {
+        g_api.lobby_search_release(search);
         return;
     }
     eos::LobbySearchFindOptions find{};
     find.ApiVersion = eos::LobbySearchFindOptions::kApiVersion;
     find.LocalUserId = g_local_user;
-    auto *context = new std::pair<eos::HLobbySearch, std::string>(search, code);
-    g_api.lobby_search_find(search, &find, context, [](const eos::LobbySearchFindCallbackInfo *info) {
-        std::unique_ptr<std::pair<eos::HLobbySearch, std::string>> context(
-            static_cast<std::pair<eos::HLobbySearch, std::string> *>(info->ClientData));
-        eos::HLobbySearch search = context->first;
-        const std::string &code = context->second;
-        std::string owner;
-        eos::Result result = info->ResultCode;
-        if (result == eos::kSuccess) {
-            eos::LobbySearchGetSearchResultCountOptions count_options{};
-            count_options.ApiVersion = eos::LobbySearchGetSearchResultCountOptions::kApiVersion;
-            if (g_api.lobby_search_get_search_result_count(search, &count_options) == 0)
-                result = eos::kNotFound;
-        }
-        if (result == eos::kSuccess) {
-            eos::LobbySearchCopySearchResultByIndexOptions copy{};
-            copy.ApiVersion = eos::LobbySearchCopySearchResultByIndexOptions::kApiVersion;
-            copy.LobbyIndex = 0;
-            eos::HLobbyDetails details = nullptr;
-            result = g_api.lobby_search_copy_search_result_by_index(search, &copy, &details);
-            if (result == eos::kSuccess) {
-                eos::LobbyDetailsGetLobbyOwnerOptions owner_options{};
-                owner_options.ApiVersion = eos::LobbyDetailsGetLobbyOwnerOptions::kApiVersion;
-                owner = user_text(g_api.lobby_details_get_lobby_owner(details, &owner_options));
-                g_api.lobby_details_release(details);
-                if (owner.empty())
-                    result = eos::kNotFound;
-            }
-        }
-        g_api.lobby_search_release(search);
-        std::lock_guard<std::mutex> lock(g_bridge.mutex());
-        if (result == eos::kSuccess)
-            event(REALMS_EOS_EVENT_CODE_RESOLVED, owner, code);
-        else if (result == eos::kNotFound)
-            event(REALMS_EOS_EVENT_CODE_FAILED, {}, code, "No host uses this invite code",
-                  REALMS_EOS_CODE_ERROR_NOT_FOUND);
-        else
-            event(REALMS_EOS_EVENT_CODE_FAILED, {}, code, "EOS invite search failed: " + result_text(result),
-                  REALMS_EOS_CODE_ERROR_SERVICE);
-    });
+    g_searches.emplace(search, std::move(context));
+    g_api.lobby_search_find(search, &find, search, found_lobbies);
 }
 
 // ---- P2P -------------------------------------------------------------------------------------
@@ -547,6 +988,9 @@ void register_p2p_notifications() {
     if (g_connection_closed == eos::kInvalidNotificationId)
         g_connection_closed = g_api.p2p_add_notify_peer_connection_closed(
             g_p2p, &options, nullptr, [](const eos::P2PRemoteConnectionClosedInfo *info) {
+                // A local close is handled by the bridge; its SDK echo may arrive after the peer reconnects.
+                if (info->Reason == eos::kP2PClosedByLocalUser)
+                    return;
                 static constexpr const char *kReasons[] = {
                     "unknown",          "closed locally",    "closed by peer",       "timed out",
                     "too many connections", "invalid message", "invalid data",        "connection failed",
@@ -805,11 +1249,23 @@ bool start_platform() {
 void stop_platform() {
     if (g_platform == nullptr)
         return;
-    destroy_lobby();
+    g_invite_lobby.destroy_retry_at = 0;
+    g_directory_lobby.destroy_retry_at = 0;
+    reconcile_lobby();
     const uint64_t deadline = GetTickCount64() + kStopTimeoutMs;
-    while (g_lobby_destroy_pending && GetTickCount64() < deadline) {
+    while ((g_invite_lobby.pending || g_directory_lobby.pending ||
+            (!g_invite_lobby.id.empty() && g_invite_lobby.destroy_retry_at == 0) ||
+            (!g_directory_lobby.id.empty() && g_directory_lobby.destroy_retry_at == 0)) &&
+           GetTickCount64() < deadline) {
         g_api.platform_tick(g_platform);
+        reconcile_lobby();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    while (!g_searches.empty()) {
+        const auto it = g_searches.begin();
+        const auto search = it->first;
+        g_searches.erase(it);
+        g_api.lobby_search_release(search);
     }
     if (g_local_user != nullptr && g_p2p != nullptr) {
         eos::P2PCloseConnectionsOptions close{};
@@ -828,9 +1284,10 @@ void stop_platform() {
     g_p2p = nullptr;
     g_lobby = nullptr;
     g_local_user = nullptr;
-    g_lobby_id.clear();
-    g_lobby_pending = false;
-    g_lobby_destroy_pending = false;
+    g_invite_lobby = LobbyRecord{true};
+    g_directory_lobby = {};
+    g_lobby_code.clear();
+    g_lobby_code_generation = 0;
     g_sign_in_retry_at = 0;
 }
 
@@ -849,6 +1306,7 @@ void worker_main() {
             close_connection(remote);
         for (const Command &command : commands)
             command();
+        reconcile_lobby();
         if (g_platform != nullptr && g_sign_in_retry_at != 0 && GetTickCount64() >= g_sign_in_retry_at) {
             g_sign_in_retry_at = 0;
             bool signed_in = false;
@@ -868,7 +1326,7 @@ void worker_main() {
             receive_packets();
         g_bridge.pump(nullptr);
         g_bridge.wake().wait_for(lock, g_bridge.has_peers() ? kActiveWait : kIdleWait, [] {
-            return !g_running.load(std::memory_order_acquire) || !g_commands.empty();
+            return !g_running.load(std::memory_order_acquire) || !g_commands.empty() || g_lobby_dirty;
         });
     }
     {
@@ -889,6 +1347,20 @@ void worker_main() {
 void queue(Command command) {
     g_commands.push_back(std::move(command));
     g_bridge.wake().notify_one();
+}
+
+int queue_room_search(SearchContext context, char *error, int error_capacity) {
+    if (context.request_id == 0 || context.max_results == 0 || context.max_results > kRoomMaxResults)
+        return write_error(error, error_capacity, "EOS room search requires a nonzero request ID and 1-200 results");
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    if (!g_running.load(std::memory_order_acquire) || g_snapshot.state != REALMS_EOS_STATE_READY)
+        return write_error(error, error_capacity, "EOS is not signed in");
+    if (g_active_room_search != 0)
+        return write_error(error, error_capacity, "An EOS room search is already active (busy)");
+    invalidate_room_search();
+    g_active_room_search = context.request_id;
+    queue([context = std::move(context)]() mutable { start_search(std::move(context)); });
+    return 1;
 }
 
 } // namespace
@@ -954,6 +1426,9 @@ void RealmsRuntime_EosStop(int exiting) {
         if (!g_running.load(std::memory_order_acquire) && !g_worker.joinable())
             return;
         g_running.store(false, std::memory_order_release);
+        invalidate_room_search();
+        g_active_code_lookup = 0;
+        g_code_event_request = 0;
         g_bridge.wake().notify_all();
     }
     if (g_worker.joinable())
@@ -961,6 +1436,11 @@ void RealmsRuntime_EosStop(int exiting) {
     std::lock_guard<std::mutex> lock(g_bridge.mutex());
     g_snapshot = {};
     g_accepting = false;
+    g_room_public = false;
+    g_room_attributes.clear();
+    g_lobby_dirty = false;
+    g_lobby_announce_code = false;
+    g_announced_lobby_id.clear();
     g_bridge.clear_events();
     if (g_winsock)
         WSACleanup();
@@ -969,17 +1449,25 @@ void RealmsRuntime_EosStop(int exiting) {
 
 int RealmsRuntime_EosStartHost(int password_required, char *error, int error_capacity) {
     std::lock_guard<std::mutex> lock(g_bridge.mutex());
-    if (g_snapshot.state != REALMS_EOS_STATE_READY || !g_local_session_active.load(std::memory_order_acquire)) {
+    if (!g_running.load(std::memory_order_acquire) || g_snapshot.state != REALMS_EOS_STATE_READY ||
+        !g_local_session_active.load(std::memory_order_acquire)) {
         write_error(error, error_capacity, "A Realms host and EOS sign-in must be active first");
         return 0;
     }
-    if (g_accepting)
+    if (g_bridge.hosting()) {
+        // Reattach a new Lua owner after DMF reload without dropping existing peers.
+        g_bridge.set_password_required(password_required != 0);
+        g_lobby_announce_code = true;
+        lobby_changed();
         return 1;
+    }
     if (!g_bridge.start_host(password_required != 0, error, error_capacity))
         return 0;
-    g_accepting = true;
+    // Lua applies the current admission mode before enabling any lookup/directory records.
+    g_accepting = false;
+    g_lobby_announce_code = true;
     ++g_lobby_generation;
-    queue(create_lobby);
+    lobby_changed();
     return 1;
 }
 
@@ -991,19 +1479,95 @@ void RealmsRuntime_EosStopHost() {
 
 void RealmsRuntime_EosSetInvitesOpen(int open) {
     std::lock_guard<std::mutex> lock(g_bridge.mutex());
-    if (open != 0) {
-        if (g_accepting || !g_bridge.hosting() || g_snapshot.state != REALMS_EOS_STATE_READY)
-            return;
-        g_accepting = true;
-        ++g_lobby_generation;
-        queue(create_lobby);
-        return;
-    }
-    if (!g_accepting)
+    const bool accepting = open != 0;
+    if (accepting == g_accepting || !g_bridge.hosting() || g_snapshot.state != REALMS_EOS_STATE_READY)
         return;
     // Only new players are turned away. Peers that already joined keep their connections.
-    g_accepting = false;
-    queue(destroy_lobby);
+    g_accepting = accepting;
+    g_lobby_announce_code = accepting;
+    if (!accepting)
+        g_announced_lobby_id.clear();
+    lobby_changed();
+}
+
+int RealmsRuntime_EosSetRoomAdvertisement(int publicly_listed, const char *payload, char *error,
+                                          int error_capacity) {
+    if (!payload)
+        return write_error(error, error_capacity, "EOS room payload is null");
+    const bool is_public = publicly_listed != 0;
+    const size_t length = strnlen(payload, REALMS_EOS_ROOM_PAYLOAD_CAPACITY);
+    if (length > kRoomMaxPacketSize)
+        return write_error(error, error_capacity, "EOS room payload exceeds the Realms advertisement budget");
+    RoomAttributes attributes;
+    if (!parse_room_packet(std::string_view(payload, length), attributes))
+        return write_error(error, error_capacity, "EOS room payload is not a valid attribute packet");
+    if (is_public && !has_room_schema(attributes)) {
+        const std::string message = std::string("Public EOS room payload requires ROOM_SCHEMA=") + kRoomSchema;
+        return write_error(error, error_capacity, message.c_str());
+    }
+    // Private mode has no public directory. The separate invite lookup carries no room metadata.
+    if (!is_public)
+        attributes.clear();
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    if (!g_running.load(std::memory_order_acquire) || g_snapshot.state != REALMS_EOS_STATE_READY || !g_bridge.hosting())
+        return write_error(error, error_capacity, "An EOS host must be active to advertise a room");
+    if (is_public != g_room_public || g_room_attributes != attributes) {
+        g_room_public = is_public;
+        g_room_attributes = std::move(attributes);
+        lobby_changed();
+    }
+    return 1;
+}
+
+int RealmsRuntime_EosSearchRoomsWithFilters(uint32_t request_id, uint32_t max_results, int32_t password_required,
+                                            const char *mission_ids, uint32_t mission_ids_len, uint32_t mission_exclude,
+                                            uint32_t difficulty_mask, uint32_t region_mask, char *error, int error_capacity) {
+    if (password_required < -1 || password_required > 1)
+        return write_error(error, error_capacity, "EOS room search password filter must be -1, 0, or 1");
+    if (mission_exclude > 1)
+        return write_error(error, error_capacity, "EOS room search mission exclusion mode must be 0 or 1");
+    if ((difficulty_mask & ~kDifficultyMask) != 0)
+        return write_error(error, error_capacity, "EOS room search difficulty filter has unknown groups");
+    if ((region_mask & ~kRegionMask) != 0)
+        return write_error(error, error_capacity, "EOS room search region filter has unknown regions");
+    // ANYOF/NOTANYOF parameters are not advertisement values. Let EOS report its own
+    // query limits through search_finished(), rather than imposing the 900-byte ad budget.
+    if (mission_ids_len != 0 && !mission_ids)
+        return write_error(error, error_capacity, "EOS room search mission filter is null");
+    const std::string_view missions = mission_ids_len ? std::string_view(mission_ids, mission_ids_len) : std::string_view{};
+    if (!valid_mission_filter(missions))
+        return write_error(error, error_capacity, "EOS room search mission filter has an invalid or duplicate ID");
+    RoomSearchFilters filters{password_required, std::string(missions), mission_exclude == 1, difficulty_mask, region_mask};
+    return queue_room_search({request_id, max_results, {}, std::move(filters)}, error, error_capacity);
+}
+
+void RealmsRuntime_EosCancelSearch(uint32_t request_id) {
+    if (request_id == 0)
+        return;
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    if (request_id == g_active_room_search || request_id == g_room_event_request || request_id == g_room_snapshot_request)
+        invalidate_room_search();
+    if (request_id == g_active_code_lookup)
+        g_active_code_lookup = 0;
+    if (request_id == g_code_event_request)
+        g_code_event_request = 0;
+}
+
+int RealmsRuntime_EosReadRoom(uint32_t request_id, uint32_t index, char *remote, int remote_capacity, char *payload,
+                              int payload_capacity, char *error, int error_capacity) {
+    std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    if (request_id == 0 || request_id != g_room_snapshot_request)
+        return write_error(error, error_capacity, "EOS room search snapshot is unavailable for this request");
+    if (index >= g_room_snapshot.size())
+        return write_error(error, error_capacity, "EOS room search result index is out of range");
+    const RoomResult &room = g_room_snapshot[index];
+    if (!remote || remote_capacity <= 0 || static_cast<size_t>(remote_capacity) <= room.remote.size())
+        return write_error(error, error_capacity, "EOS room owner output buffer is too small");
+    if (!payload || payload_capacity <= 0 || static_cast<size_t>(payload_capacity) <= room.payload.size())
+        return write_error(error, error_capacity, "EOS room payload output buffer is too small");
+    std::memcpy(remote, room.remote.c_str(), room.remote.size() + 1);
+    std::memcpy(payload, room.payload.c_str(), room.payload.size() + 1);
+    return 1;
 }
 
 void RealmsRuntime_EosSetPasswordRequired(int required) {
@@ -1011,17 +1575,19 @@ void RealmsRuntime_EosSetPasswordRequired(int required) {
     g_bridge.set_password_required(required != 0);
 }
 
-int RealmsRuntime_EosResolveCode(const char *code, char *error, int error_capacity) {
-    if (!valid_code(code)) {
-        write_error(error, error_capacity, "EOS invite code is invalid");
-        return 0;
-    }
+int RealmsRuntime_EosResolveCodeRequest(uint32_t request_id, const char *code, char *error, int error_capacity) {
+    if (request_id == 0)
+        return write_error(error, error_capacity, "EOS invite lookup requires a nonzero request ID");
+    if (!valid_code(code))
+        return write_error(error, error_capacity, "EOS invite code is invalid");
     std::lock_guard<std::mutex> lock(g_bridge.mutex());
-    if (g_snapshot.state != REALMS_EOS_STATE_READY) {
-        write_error(error, error_capacity, "EOS is not signed in");
-        return 0;
-    }
-    queue([value = std::string(code)] { resolve_code(value); });
+    if (!g_running.load(std::memory_order_acquire) || g_snapshot.state != REALMS_EOS_STATE_READY)
+        return write_error(error, error_capacity, "EOS is not signed in");
+    if (g_active_code_lookup != 0)
+        return write_error(error, error_capacity, "An EOS invite lookup is already active (busy)");
+    g_active_code_lookup = request_id;
+    g_code_event_request = 0;
+    queue([context = SearchContext{request_id, 2, code}] { start_search(context); });
     return 1;
 }
 
@@ -1080,7 +1646,29 @@ int RealmsRuntime_EosPollEvent(RealmsEosEvent *output, char *error, int error_ca
     int result = 0;
     {
         std::lock_guard<std::mutex> lock(g_bridge.mutex());
-        result = g_bridge.poll_event(&event);
+        for (;;) {
+            result = g_bridge.poll_event(&event);
+            if (result <= 0)
+                break;
+            const auto type = static_cast<uint32_t>(event.type);
+            if (type == REALMS_EOS_EVENT_HOST_CODE && event.message != g_announced_lobby_id)
+                continue;
+            if (type == REALMS_EOS_EVENT_HOST_CODE_FAILED &&
+                (!g_accepting || event.remote != std::to_string(g_lobby_generation)))
+                continue;
+            if (type == REALMS_EOS_EVENT_ROOMS_FOUND || type == REALMS_EOS_EVENT_ROOMS_FAILED) {
+                if (event.port != g_room_event_request)
+                    continue;
+                g_room_event_request = 0;
+                event.port = 0; // Do not expose the request tag as a network port.
+            } else if (type == REALMS_EOS_EVENT_CODE_RESOLVED || type == REALMS_EOS_EVENT_CODE_FAILED) {
+                if (event.port != g_code_event_request)
+                    continue;
+                g_code_event_request = 0;
+                event.port = 0;
+            }
+            break;
+        }
     }
     if (result < 0) {
         write_error(error, error_capacity, "EOS event queue overflowed");

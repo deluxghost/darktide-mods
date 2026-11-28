@@ -216,9 +216,37 @@ function SystemMenu.install(Preparation, Session)
 
 	mod:hook_safe(SystemView, "on_enter", function (self)
 		InviteCodePanel.attach(self)
+		InviteCodePanel.add_navigation_legend(self)
 	end)
-	mod:hook_safe(SystemView, "update", function (self, dt, t, input_service)
-		InviteCodePanel.update(self, input_service)
+	mod:hook(SystemView, "update", function (func, self, dt, t, input_service)
+		local consumed = InviteCodePanel.handle_input(self, input_service)
+		local routed_input = consumed and input_service:null_service() or input_service
+		local pass_input, pass_draw = func(self, dt, t, routed_input)
+		InviteCodePanel.update(self)
+		local active = InviteCodePanel.navigation_active(self)
+		if active then
+			if self._realms_system_menu_grid_index == nil then
+				self._realms_system_menu_grid_index = self._content_grid:selected_grid_index() or false
+			end
+			self._content_grid:select_grid_index(nil)
+		elseif self._realms_system_menu_grid_index ~= nil then
+			local index = self._realms_system_menu_grid_index
+			self._realms_system_menu_grid_index = nil
+			if index and self._content_grid:widget_by_index(index) then
+				self._content_grid:select_grid_index(index)
+			elseif not self._using_cursor_navigation then
+				self._content_grid:select_first_index()
+			end
+		end
+		self._input_legend_element:set_visibility(true)
+		return pass_input, pass_draw
+	end)
+	mod:hook(SystemView, "cb_on_close_pressed", function (func, self)
+		if InviteCodePanel.navigation_active(self) then
+			InviteCodePanel.leave_navigation(self)
+			return
+		end
+		return func(self)
 	end)
 	mod:hook(SystemView, "_setup_content_widgets", function (func, self, content, scenegraph_id, callback_name)
 		if not Session.is_active() or scenegraph_id ~= SYSTEM_MENU_SCENEGRAPH_ID or callback_name ~= SYSTEM_MENU_CALLBACK or not content or not content.default then

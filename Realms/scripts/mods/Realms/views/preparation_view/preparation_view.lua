@@ -4,10 +4,9 @@ local ScrollbarPassTemplates = require("scripts/ui/pass_templates/scrollbar_pass
 local TalentBuilderViewSettings = require("scripts/ui/views/talent_builder_view/talent_builder_view_settings")
 local TalentLayoutParser = require("scripts/ui/views/talent_builder_view/utilities/talent_layout_parser")
 local Text = require("scripts/utilities/ui/text")
-local ViewElementGrid = require("scripts/ui/view_elements/view_element_grid/view_element_grid")
+local RealmsPreparationGrid = mod:io_dofile("Realms/scripts/mods/Realms/views/realms_view_grid")
 local ViewElementInputLegend = require("scripts/ui/view_elements/view_element_input_legend/view_element_input_legend")
 local ViewElementWeaponStats = require("scripts/ui/view_elements/view_element_weapon_stats/view_element_weapon_stats")
-local UIRenderer = require("scripts/managers/ui/ui_renderer")
 local UISettings = require("scripts/settings/ui/ui_settings")
 local UISoundEvents = require("scripts/settings/ui/ui_sound_events")
 local Preparation = mod._preparation
@@ -15,11 +14,11 @@ local definitions = mod:io_dofile("Realms/scripts/mods/Realms/views/preparation_
 local Layout = mod:io_dofile("Realms/scripts/mods/Realms/views/preparation_view/preparation_view_layout")
 local ViewElementTalentTooltip = mod:io_dofile("Realms/scripts/mods/Realms/views/preparation_view/view_element_talent_tooltip")
 local InviteCodePanel = mod:io_dofile("Realms/scripts/mods/Realms/views/invite_code_panel")
+local Style = mod:io_dofile("Realms/scripts/mods/Realms/views/realms_view_style")
 
 local SYSTEM_VIEW_NAME = "system_view"
 local REFRESH_INTERVAL = 0.25
 local GRID_DRAW_LAYER = 10
-local GRID_RENDER_PADDING = 20
 local WEAPON_STATS_DRAW_LAYER = 160
 local VIEW_WORLD_LAYER = 10
 local GRID_WORLD_LAYER = 11
@@ -36,69 +35,6 @@ local PLAYER_SIGNATURE_FIELDS = {
 local MISSION_SIGNATURE_FIELDS = {
 	"key",
 }
-
-local RealmsPreparationGrid = class("RealmsPreparationGrid", "ViewElementGrid")
-
-RealmsPreparationGrid._update_window_size = function (self)
-	RealmsPreparationGrid.super._update_window_size(self)
-
-	local viewport_width, viewport_height = self:_scenegraph_size("grid_mask")
-	local mask_width = viewport_width + GRID_RENDER_PADDING * 2
-	local mask_height = viewport_height + GRID_RENDER_PADDING * 2
-
-	self:_set_scenegraph_size("grid_mask", mask_width, mask_height)
-	self:set_grid_interaction_offset(GRID_RENDER_PADDING, GRID_RENDER_PADDING)
-
-	self._realms_render_viewport_size = self._realms_render_viewport_size or {}
-	self._realms_render_viewport_size[1] = viewport_width
-	self._realms_render_viewport_size[2] = viewport_height
-	local uv_x = GRID_RENDER_PADDING / mask_width
-	local uv_y = GRID_RENDER_PADDING / mask_height
-
-	self._realms_render_uvs = {
-		{
-			uv_x,
-			uv_y,
-		},
-		{
-			1 - uv_x,
-			1 - uv_y,
-		},
-	}
-end
-
-RealmsPreparationGrid._draw_render_target = function (self, render_settings)
-	local ui_grid_renderer = self._ui_grid_renderer
-	local material = self._ui_resource_renderer.render_target_material
-	local scale = self._render_scale or 1
-	local position = self:scenegraph_world_position("grid_mask")
-	local viewport_size = self._realms_render_viewport_size
-	local start_layer = (render_settings.start_layer or 0) + self._draw_layer
-	local gui_position = Vector3(
-		(position[1] + GRID_RENDER_PADDING) * scale,
-		(position[2] + GRID_RENDER_PADDING) * scale,
-		(position[3] or 0) + start_layer
-	)
-	local gui_size = Vector3(viewport_size[1] * scale, viewport_size[2] * scale, 0)
-	local renderer = self._realms_render_target_renderer
-
-	if not renderer then
-		renderer = {
-			base_render_pass = "to_screen",
-			gui = ui_grid_renderer.gui,
-			render_settings = {
-				alpha_multiplier = 1,
-				color_intensity_multiplier = 1,
-				material_flags = 0,
-				start_layer = 0,
-			},
-			scale = 1,
-		}
-		self._realms_render_target_renderer = renderer
-	end
-
-	UIRenderer.script_draw_bitmap_uv(renderer, material, gui_position, gui_size, self._realms_render_uvs, Color(255, 255, 255, 255))
-end
 
 local PORTRAIT_PROFILE_SLOTS = {
 	"slot_body_face",
@@ -193,6 +129,9 @@ RealmsPreparationView.on_enter = function (self)
 	self._known_ready_by_peer = {}
 	self._player_rows_initialized = false
 	self._countdown_active = false
+	self._focus_region = "action"
+	self._player_focus_row = 1
+	self._player_focus_column = 1
 	self._is_main_menu_open = Managers.ui:view_active(SYSTEM_VIEW_NAME)
 	self._widgets_by_name.action_button.content.hotspot.pressed_callback = callback(self, "cb_on_action_pressed")
 	self:_setup_talent_tooltip_element()
@@ -359,7 +298,7 @@ end
 RealmsPreparationView._setup_grid = function (self, scenegraph_id, grid_size, bottom_chin)
 	local grid_settings = {
 		edge_padding = 0,
-		enable_gamepad_scrolling = true,
+		enable_gamepad_scrolling = scenegraph_id == "info_grid",
 		hide_background = true,
 		hide_dividers = true,
 		scrollbar_pass_templates = ScrollbarPassTemplates.terminal_scrollbar,
@@ -446,6 +385,8 @@ RealmsPreparationView._present_player_rows = function (self, force)
 	end
 
 	self._player_rows_signature = signature
+	local previous = (self._player_grid:widgets() or {})[self._player_focus_row]
+	local focused_peer = previous and previous.content.element.peer_id
 
 	local layout = {}
 
@@ -454,6 +395,7 @@ RealmsPreparationView._present_player_rows = function (self, force)
 		local portrait = row.portrait
 
 		layout[#layout + 1] = {
+			index = i,
 			class_name = row.class_name,
 			latency_ms = row.latency_ms,
 			peer_id = row.peer_id,
@@ -472,8 +414,26 @@ RealmsPreparationView._present_player_rows = function (self, force)
 		}
 	end
 
-	self._player_grid:present_grid_layout(layout, definitions.blueprints)
-	self._player_grid:set_handle_grid_navigation(true)
+	self._player_grid:present_grid_layout(layout, definitions.blueprints, callback(self, "cb_on_player_pressed"), nil, nil, nil, function ()
+		local widgets = self._player_grid:widgets()
+		local row
+		for index, widget in ipairs(widgets) do
+			if widget.content.element.peer_id == focused_peer then
+				row = index
+				break
+			end
+		end
+		local player_focus = self._focus_region == "player" or self._focus_region == "player_items"
+		if not row and player_focus then
+			self._focus_region = #widgets > 0 and "player" or "action"
+		end
+		self._player_focus_row = row or math.clamp(self._player_focus_row, 1, math.max(1, #widgets))
+		if player_focus and #widgets > 0 and not self._using_cursor_navigation then
+			self._player_grid:focus_grid_index(self._player_focus_row, nil, true)
+			self._player_grid:scroll_to_grid_index(self._player_focus_row, true)
+		end
+	end)
+	self._player_grid:set_handle_grid_navigation(false)
 end
 
 RealmsPreparationView._present_mission_rows = function (self, force)
@@ -499,7 +459,7 @@ RealmsPreparationView._present_mission_rows = function (self, force)
 	end
 
 	self._info_grid:present_grid_layout(layout, definitions.blueprints)
-	self._info_grid:set_handle_grid_navigation(true)
+	self._info_grid:set_handle_grid_navigation(false)
 end
 
 RealmsPreparationView._refresh = function (self, force)
@@ -719,6 +679,121 @@ RealmsPreparationView._update_hover = function (self)
 	end
 end
 
+local function player_control_id(column)
+	return column <= definitions.max_skills and "skill_" .. column
+		or "weapon_" .. (column - definitions.max_skills)
+end
+
+local function nearest_player_column(widget, wanted)
+	local best, distance
+	for column = 1, definitions.max_skills + 2 do
+		if widget.content[player_control_id(column)] then
+			local candidate = math.abs(column - wanted)
+			if not distance or candidate < distance then
+				best, distance = column, candidate
+			end
+		end
+	end
+	return best
+end
+
+RealmsPreparationView._update_gamepad_focus = function (self)
+	local controller = not self._using_cursor_navigation and not self._is_main_menu_open
+	local widgets = self._player_grid:widgets()
+	local player_focus = self._focus_region == "player" or self._focus_region == "player_items"
+	if player_focus then
+		if #widgets == 0 then
+			self._focus_region = "action"
+		else
+			self._player_focus_row = math.clamp(self._player_focus_row, 1, #widgets)
+			if self._focus_region == "player_items" then
+				local column = nearest_player_column(widgets[self._player_focus_row], self._player_focus_column)
+				if column then self._player_focus_column = column else self._focus_region = "player" end
+			end
+		end
+	elseif (self._focus_region == "invite_toggle" or self._focus_region == "invite_copy") and not mod._eos.host_code() then
+		self._focus_region = "action"
+	end
+	Style.focus_button(self._widgets_by_name.action_button, controller and self._focus_region == "action")
+	for row, widget in ipairs(widgets) do
+		local selected = controller and (self._focus_region == "player" or self._focus_region == "player_items")
+			and self._player_focus_row == row
+		widget.content.navigation_selected = selected
+		local hotspot = widget.content.hotspot
+		hotspot.is_focused = selected and self._focus_region == "player"
+		hotspot.use_is_focused = true
+		for column = 1, definitions.max_skills + 2 do
+			local id = column <= definitions.max_skills and "skill_hotspot_" .. column
+				or "weapon_hotspot_" .. (column - definitions.max_skills)
+			local item = widget.content[id]
+			local focused = selected and self._focus_region == "player_items" and self._player_focus_column == column
+			item.is_focused, item.is_selected, item.use_is_focused = focused, focused, true
+		end
+	end
+end
+
+RealmsPreparationView._on_navigation_input_changed = function (self)
+	RealmsPreparationView.super._on_navigation_input_changed(self)
+	self._focus_region = "action"
+end
+
+RealmsPreparationView._focus_player_row = function (self, row)
+	local widgets = self._player_grid:widgets()
+	if #widgets == 0 then self._focus_region = "action"; return end
+	self._player_focus_row = math.clamp(row, 1, #widgets)
+	self._focus_region = "player"
+	self._player_grid:focus_grid_index(self._player_focus_row, nil, true)
+	self._player_grid:scroll_to_grid_index(self._player_focus_row, true)
+end
+
+RealmsPreparationView.cb_on_player_pressed = function (self, widget, entry)
+	self:_focus_player_row(entry.index)
+	if not self._using_cursor_navigation then
+		local column = nearest_player_column(widget, self._player_focus_column)
+		if column then
+			self._focus_region, self._player_focus_column = "player_items", column
+		end
+	end
+end
+
+RealmsPreparationView._handle_input = function (self, input_service, dt, t)
+	RealmsPreparationView.super._handle_input(self, input_service, dt, t)
+	if self._using_cursor_navigation or self._is_main_menu_open then return end
+	local horizontal = input_service:get("navigate_left_continuous") and -1
+		or input_service:get("navigate_right_continuous") and 1
+	local vertical = input_service:get("navigate_up_continuous") and -1
+		or input_service:get("navigate_down_continuous") and 1
+	local widgets = self._player_grid:widgets()
+	local focus = self._focus_region
+	if (focus == "player" or focus == "player_items") and not widgets[self._player_focus_row] then
+		self:_focus_player_row(self._player_focus_row)
+		return
+	end
+	if focus == "action" then
+		if vertical == -1 and mod._eos.host_code() then self._focus_region = "invite_copy"
+		elseif horizontal == -1 then self:_focus_player_row(self._player_focus_row) end
+	elseif focus == "invite_toggle" or focus == "invite_copy" then
+		if horizontal == -1 then self:_focus_player_row(self._player_focus_row)
+		elseif vertical == 1 then self._focus_region = focus == "invite_toggle" and "invite_copy" or "action"
+		elseif vertical == -1 and focus == "invite_copy" then self._focus_region = "invite_toggle" end
+	elseif focus == "player" then
+		if vertical then
+			local row = self._player_focus_row + vertical
+			if row < 1 and mod._eos.host_code() then self._focus_region = "invite_toggle"
+			elseif row >= 1 and row <= #widgets then self:_focus_player_row(row) end
+		elseif horizontal == 1 then
+			self._focus_region = "action"
+		end
+	elseif focus == "player_items" and horizontal then
+		local widget = widgets[self._player_focus_row]
+		local column = self._player_focus_column + horizontal
+		while column >= 1 and column <= definitions.max_skills + 2 do
+			if widget.content[player_control_id(column)] then self._player_focus_column = column; break end
+			column = column + horizontal
+		end
+	end
+end
+
 RealmsPreparationView.cb_on_action_pressed = function (self)
 	local ready = Preparation.local_ready()
 
@@ -752,10 +827,29 @@ RealmsPreparationView.update = function (self, dt, t, input_service)
 		self:_refresh(false)
 	end
 
-	local pass_input, pass_draw = RealmsPreparationView.super.update(self, dt, t, input_service)
+	local consumed = not self._is_main_menu_open and self._focus_region == "player_items"
+		and input_service and not input_service:is_null_service() and input_service:get("back")
+	if consumed then
+		self._focus_region = "player"
+		self:_clear_hover()
+	end
+	local blocked = self._is_main_menu_open or consumed
+	local routed_input = blocked and input_service:null_service() or input_service
+	self._player_grid:disable_input(blocked)
+	self._info_grid:disable_input(blocked)
+	self._info_grid:grid_scrollbar().content.selected = not blocked and not self._using_cursor_navigation
+	local pass_input, pass_draw = RealmsPreparationView.super.update(self, dt, t, routed_input)
 
-	InviteCodePanel.update(self, not self._is_main_menu_open and input_service or nil)
+	self:_update_gamepad_focus()
+	local invite_focus = not self._is_main_menu_open and (self._focus_region == "invite_toggle" and 1
+		or self._focus_region == "invite_copy" and 2 or nil)
+	InviteCodePanel.update(self, invite_focus)
 	self:_update_hover()
+	for _, grid in ipairs({ self._player_grid, self._info_grid }) do
+		local length = grid:scroll_length()
+		local distance = self._using_cursor_navigation and 180 or 100 + Layout.row_spacing
+		grid:grid_scrollbar().content.scroll_amount = length > 0 and distance / length or 0
+	end
 
 	return pass_input, pass_draw
 end

@@ -41,6 +41,9 @@ inline constexpr NotificationId kInvalidNotificationId = 0;
 inline constexpr uint32_t kProductUserIdMaxLength = 32;
 inline constexpr uint32_t kP2PMaxPacketSize = 1170;
 inline constexpr const char *kLobbySearchBucketId = "bucket";
+inline constexpr uint32_t kLobbyMaxSearchResults = 200;
+inline constexpr uint32_t kLobbyMaxAttributes = 64;
+inline constexpr uint32_t kLobbyMaxAttributeNameLength = 64;
 
 enum : Result {
     kSuccess = 0,
@@ -57,6 +60,7 @@ enum : Result {
     kOperationWillRetry = 19,
     kLimitExceeded = 22,
     kDuplicateNotAllowed = 24,
+    kLobbyInvalidSession = 9006,
 };
 
 inline constexpr uint64_t kPlatformFlagDisableOverlay = 2;
@@ -66,10 +70,14 @@ inline constexpr int32_t kExternalCredentialDeviceIdAccessToken = 10;
 inline constexpr int32_t kPacketUnreliableUnordered = 0;
 inline constexpr int32_t kPacketReliableOrdered = 2;
 inline constexpr int32_t kRelayAllowRelays = 1;
+inline constexpr int32_t kP2PClosedByLocalUser = 1;
 inline constexpr int32_t kLobbyPermissionPublicAdvertised = 0;
+inline constexpr int32_t kLobbyPermissionJoinViaPresence = 1;
 inline constexpr int32_t kAttributeString = 3;
 inline constexpr int32_t kLobbyAttributePublic = 0;
 inline constexpr int32_t kComparisonEqual = 0;
+inline constexpr int32_t kComparisonAnyOf = 7;
+inline constexpr int32_t kComparisonNotAnyOf = 8;
 inline constexpr int32_t kApplicationForeground = 3;
 inline constexpr int32_t kNetworkOnline = 2;
 inline constexpr int32_t kLogCategoryAll = 0x7fffffff;
@@ -367,11 +375,30 @@ struct LobbyAttributeData {
     int32_t ValueType;
 };
 
+struct LobbyAttribute {
+    static constexpr int32_t kApiVersion = 1;
+    int32_t ApiVersion;
+    LobbyAttributeData *Data;
+    int32_t Visibility;
+};
+
 struct LobbyModificationAddAttributeOptions {
     static constexpr int32_t kApiVersion = 2;
     int32_t ApiVersion;
     const LobbyAttributeData *Attribute;
     int32_t Visibility;
+};
+
+struct LobbyModificationRemoveAttributeOptions {
+    static constexpr int32_t kApiVersion = 1;
+    int32_t ApiVersion;
+    const char *Key;
+};
+
+struct LobbySearchSetLobbyIdOptions {
+    static constexpr int32_t kApiVersion = 1;
+    int32_t ApiVersion;
+    LobbyId LobbyId;
 };
 
 struct LobbySearchSetParameterOptions {
@@ -406,6 +433,17 @@ struct LobbySearchCopySearchResultByIndexOptions {
 struct LobbyDetailsGetLobbyOwnerOptions {
     static constexpr int32_t kApiVersion = 1;
     int32_t ApiVersion;
+};
+
+struct LobbyDetailsGetAttributeCountOptions {
+    static constexpr int32_t kApiVersion = 1;
+    int32_t ApiVersion;
+};
+
+struct LobbyDetailsCopyAttributeByIndexOptions {
+    static constexpr int32_t kApiVersion = 1;
+    int32_t ApiVersion;
+    uint32_t AttrIndex;
 };
 
 // ---- Function table --------------------------------------------------------------------------
@@ -496,7 +534,11 @@ using LobbySearchFindCallback = void(REALMS_EOS_CALL *)(const LobbySearchFindCal
       Result(REALMS_EOS_CALL *)(HLobby, const LobbyCreateLobbySearchOptions *, HLobbySearch *))                      \
     X(lobby_modification_add_attribute, EOS_LobbyModification_AddAttribute,                                          \
       Result(REALMS_EOS_CALL *)(HLobbyModification, const LobbyModificationAddAttributeOptions *))                   \
+    X(lobby_modification_remove_attribute, EOS_LobbyModification_RemoveAttribute,                                 \
+      Result(REALMS_EOS_CALL *)(HLobbyModification, const LobbyModificationRemoveAttributeOptions *))              \
     X(lobby_modification_release, EOS_LobbyModification_Release, void(REALMS_EOS_CALL *)(HLobbyModification))        \
+    X(lobby_search_set_lobby_id, EOS_LobbySearch_SetLobbyId,                                                        \
+      Result(REALMS_EOS_CALL *)(HLobbySearch, const LobbySearchSetLobbyIdOptions *))                                 \
     X(lobby_search_set_parameter, EOS_LobbySearch_SetParameter,                                                      \
       Result(REALMS_EOS_CALL *)(HLobbySearch, const LobbySearchSetParameterOptions *))                               \
     X(lobby_search_find, EOS_LobbySearch_Find,                                                                       \
@@ -508,6 +550,11 @@ using LobbySearchFindCallback = void(REALMS_EOS_CALL *)(const LobbySearchFindCal
     X(lobby_search_release, EOS_LobbySearch_Release, void(REALMS_EOS_CALL *)(HLobbySearch))                          \
     X(lobby_details_get_lobby_owner, EOS_LobbyDetails_GetLobbyOwner,                                                 \
       ProductUserId(REALMS_EOS_CALL *)(HLobbyDetails, const LobbyDetailsGetLobbyOwnerOptions *))                     \
+    X(lobby_details_get_attribute_count, EOS_LobbyDetails_GetAttributeCount,                                      \
+      uint32_t(REALMS_EOS_CALL *)(HLobbyDetails, const LobbyDetailsGetAttributeCountOptions *))                      \
+    X(lobby_details_copy_attribute_by_index, EOS_LobbyDetails_CopyAttributeByIndex,                                 \
+      Result(REALMS_EOS_CALL *)(HLobbyDetails, const LobbyDetailsCopyAttributeByIndexOptions *, LobbyAttribute **))  \
+    X(lobby_attribute_release, EOS_Lobby_Attribute_Release, void(REALMS_EOS_CALL *)(LobbyAttribute *))               \
     X(lobby_details_release, EOS_LobbyDetails_Release, void(REALMS_EOS_CALL *)(HLobbyDetails))
 
 struct Api {

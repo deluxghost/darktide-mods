@@ -155,6 +155,10 @@ RemoteConnection.is_connected = function (self)
 	return self._connected
 end
 
+RemoteConnection.has_player_slot = function (self)
+	return #self._slots > 0
+end
+
 RemoteConnection.profile_sync_started = function (self)
 	return self._profile_sync_started
 end
@@ -383,7 +387,7 @@ RemoteConnection.rpc_check_mechanism = function (self, channel_id, ticket_part, 
 		return
 	end
 
-	local snapshot, ticket_error, disconnect_reason, supported_tags = self._owner:validate_session_ticket(table.concat(self._ticket_parts))
+	local snapshot, ticket_error, disconnect_reason, supported_tags, invite_code = self._owner:validate_session_ticket(table.concat(self._ticket_parts))
 
 	self._ticket_parts = nil
 
@@ -393,6 +397,17 @@ RemoteConnection.rpc_check_mechanism = function (self, channel_id, ticket_part, 
 		return
 	end
 
+	local authorized, authorization_reason = self._owner:can_accept_peer(self._peer_id, invite_code, true)
+
+	if not authorized then
+		self:fail("Realms room access was denied", authorization_reason)
+
+		return
+	end
+
+	self._invite_code = invite_code
+	self._supported_tags = supported_tags
+	self._admission_password = self._owner._password
 	local missing_tags = CompatTags.missing(supported_tags)
 
 	if #missing_tags > 0 then
@@ -403,7 +418,7 @@ RemoteConnection.rpc_check_mechanism = function (self, channel_id, ticket_part, 
 
 	local reply_data
 
-	reply_data, ticket_error = MechanismContext.host_payload()
+	reply_data, ticket_error = MechanismContext.host_payload(self._owner)
 
 	if not reply_data then
 		self:fail(ticket_error, DisconnectReason.SERVER_ERROR)
@@ -417,16 +432,33 @@ RemoteConnection.rpc_check_mechanism = function (self, channel_id, ticket_part, 
 	self:_advance(STAGES.slot, "session_ticket_verified")
 end
 
-RemoteConnection.rpc_claim_slot = function (self, channel_id)
-	if not self:_expect_stage(STAGES.slot, "rpc_claim_slot") then
-		return
-	end
-
-	local accepted, disconnect_reason = self._owner:can_accept_peer(self._peer_id)
+RemoteConnection._check_admission = function (self)
+	local accepted, reason = self._owner:can_accept_peer(self._peer_id, self._invite_code, true)
 
 	if not accepted then
-		self:fail("Realms host is not accepting another player", disconnect_reason)
+		self:fail("Realms host is not accepting another player", reason)
 
+		return false
+	end
+	if self._admission_password ~= self._owner._password then
+		self:fail("Realms password changed during admission", DisconnectReason.PASSWORD_INCORRECT)
+
+		return false
+	end
+
+	local missing = CompatTags.missing(self._supported_tags or {})
+
+	if #missing > 0 then
+		self:fail("Client is missing required compatibility tags", DisconnectReason.COMPAT_TAGS_MISSING, CompatTags.encode_kick_details(missing))
+
+		return false
+	end
+
+	return true
+end
+
+RemoteConnection.rpc_claim_slot = function (self, channel_id)
+	if not self:_expect_stage(STAGES.slot, "rpc_claim_slot") or not self:_check_admission() then
 		return
 	end
 
@@ -435,7 +467,7 @@ RemoteConnection.rpc_claim_slot = function (self, channel_id)
 end
 
 RemoteConnection.rpc_sync_local_players = function (self, channel_id, local_player_id_array, is_human_controlled_array, account_id_array, character_id_array, player_session_id_array, last_mission_id)
-	if not self:_expect_stage(STAGES.local_players, "rpc_sync_local_players") then
+	if not self:_expect_stage(STAGES.local_players, "rpc_sync_local_players") or not self:_check_admission() then
 		return
 	end
 	if #local_player_id_array ~= 1 or not array_lengths_match(
@@ -682,7 +714,7 @@ RemoteConnection.rpc_voting_client_ready = function (self, channel_id)
 end
 
 RemoteConnection.rpc_check_connected = function (self, channel_id)
-	if not self:_expect_stage(STAGES.mechanism_connected, "rpc_check_connected") then
+	if not self:_expect_stage(STAGES.mechanism_connected, "rpc_check_connected") or not self:_check_admission() then
 		return
 	end
 
@@ -693,11 +725,14 @@ RemoteConnection.rpc_check_connected = function (self, channel_id)
 end
 
 RemoteConnection.rpc_client_entered_connected_state = function (self, channel_id)
-	if not self:_expect_stage(STAGES.connected, "rpc_client_entered_connected_state") then
+	if not self:_expect_stage(STAGES.connected, "rpc_client_entered_connected_state") or not self:_check_admission() then
 		return
 	end
 
 	self._connected = true
+	self._admission_password = nil
+	self._invite_code = nil
+	self._supported_tags = nil
 	self:_advance(STAGES.complete, "connected")
 	self._owner:remote_connected(self)
 end

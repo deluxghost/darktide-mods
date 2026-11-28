@@ -25,6 +25,51 @@ std::vector<Bridge *> &registry() {
     return bridges;
 }
 
+bool normalize_endpoint(const sockaddr_storage &address, sockaddr_in6 *endpoint) {
+    *endpoint = {};
+    endpoint->sin6_family = AF_INET6;
+    if (address.ss_family == AF_INET) {
+        const auto &ipv4 = reinterpret_cast<const sockaddr_in &>(address);
+        endpoint->sin6_port = ipv4.sin_port;
+        endpoint->sin6_addr.s6_addr[10] = endpoint->sin6_addr.s6_addr[11] = 0xff;
+        std::memcpy(endpoint->sin6_addr.s6_addr + 12, &ipv4.sin_addr, sizeof(ipv4.sin_addr));
+    } else if (address.ss_family == AF_INET6) {
+        const auto &ipv6 = reinterpret_cast<const sockaddr_in6 &>(address);
+        endpoint->sin6_port = ipv6.sin6_port;
+        endpoint->sin6_addr = ipv6.sin6_addr;
+        endpoint->sin6_scope_id = ipv6.sin6_scope_id;
+    } else {
+        return false;
+    }
+    if (endpoint->sin6_port == 0 || IN6_IS_ADDR_UNSPECIFIED(&endpoint->sin6_addr) ||
+        IN6_IS_ADDR_MULTICAST(&endpoint->sin6_addr))
+        return false;
+    // Winsock may report an IPv4 socket as mapped IPv6 in the engine's dual-stack route table.
+    if (IN6_IS_ADDR_V4MAPPED(&endpoint->sin6_addr)) {
+        endpoint->sin6_scope_id = 0;
+        uint32_t ipv4 = 0;
+        std::memcpy(&ipv4, endpoint->sin6_addr.s6_addr + 12, sizeof(ipv4));
+        ipv4 = ntohl(ipv4);
+        if (ipv4 == INADDR_ANY || ipv4 == INADDR_BROADCAST || (ipv4 & 0xf0000000u) == 0xe0000000u)
+            return false;
+    }
+    return true;
+}
+
+bool socket_endpoint(SOCKET socket, sockaddr_in6 *endpoint) {
+    sockaddr_storage address{};
+    int size = sizeof(address);
+    return getsockname(socket, reinterpret_cast<sockaddr *>(&address), &size) == 0 &&
+           ((address.ss_family == AF_INET && size >= static_cast<int>(sizeof(sockaddr_in))) ||
+            (address.ss_family == AF_INET6 && size >= static_cast<int>(sizeof(sockaddr_in6)))) &&
+           normalize_endpoint(address, endpoint);
+}
+
+bool same_endpoint(const sockaddr_in6 &left, const sockaddr_in6 &right) {
+    return left.sin6_port == right.sin6_port && left.sin6_scope_id == right.sin6_scope_id &&
+           std::memcmp(&left.sin6_addr, &right.sin6_addr, sizeof(in6_addr)) == 0;
+}
+
 uint16_t read_u16(const uint8_t *data) { return static_cast<uint16_t>(data[0] | (data[1] << 8)); }
 
 void write_u16(uint8_t *data, uint16_t value) {
@@ -37,6 +82,10 @@ void write_u16(uint8_t *data, uint16_t value) {
 Bridge::Bridge(BridgeTransport &transport)
     : transport_(transport), buffer_(kBridgeMaximumDatagram + 1), staged_(kBridgeMaximumDatagram) {
     registry().push_back(this);
+}
+
+bool BridgeTransport::peer_origin(const BridgePeer &, RealmsPeerOrigin *, char *error, int error_capacity) const {
+    return write_error(error, error_capacity, "The bridge transport cannot verify this peer identity");
 }
 
 BridgePeer *Bridge::find(uint64_t link) {
@@ -290,8 +339,16 @@ void Bridge::deliver(BridgePeer &peer, const uint8_t *data, int size) {
         if (peer.socket == INVALID_SOCKET && routes_.size() < kMaximumRemotePeers) {
             peer.socket = create_relay_game_socket(reinterpret_cast<const sockaddr *>(&game_target_),
                                                    game_target_size_, peer.game_peer);
-            if (peer.socket != INVALID_SOCKET)
-                routes_.push_back({peer.game_peer, peer.remote, peer.socket});
+            if (peer.socket != INVALID_SOCKET) {
+                sockaddr_in6 endpoint{};
+                if (!socket_endpoint(peer.socket, &endpoint)) {
+                    closesocket(peer.socket);
+                    peer.socket = INVALID_SOCKET;
+                    fail(peer, "Could not identify the host bridge socket's local endpoint");
+                    return;
+                }
+                routes_.push_back({peer.game_peer, peer.remote, peer.socket, endpoint});
+            }
         }
         if (peer.socket == INVALID_SOCKET) {
             fail(peer, "Could not create the host bridge socket");
@@ -413,17 +470,29 @@ bool Bridge::start_host(bool password_required, char *error, int error_capacity)
     return true;
 }
 
+void Bridge::retire_host_route(const HostRoute &route) {
+    // The engine can retain a source route after the relay socket is gone. Remember it for this peer and host session.
+    if (std::none_of(retired_endpoints_.begin(), retired_endpoints_.end(), [&](const RetiredEndpoint &retired) {
+            return retired.game_peer == route.game_peer && same_endpoint(retired.endpoint, route.endpoint);
+        }))
+        retired_endpoints_.push_back({route.game_peer, route.endpoint});
+    closesocket(route.socket);
+}
+
 void Bridge::close_routes() {
     for (const HostRoute &route : routes_)
-        closesocket(route.socket);
+        retire_host_route(route);
     routes_.clear();
 }
 
-void Bridge::stop_host(const char *reason) {
+void Bridge::stop_host(const char *reason, bool end_session) {
     for (BridgePeer &peer : peers_)
         if (!peer.client)
             close(peer, reason);
     close_routes();
+    // A single transport can stop while the engine host is still active. Only the engine session close clears these.
+    if (end_session)
+        retired_endpoints_.clear();
     if (hosting_)
         transport_.host_stopped();
     hosting_ = false;
@@ -444,7 +513,7 @@ void Bridge::release_game_peer(uint64_t game_peer) {
                                  [&](const HostRoute &route) {
                                      if (route.game_peer != game_peer)
                                          return false;
-                                     closesocket(route.socket);
+                                     retire_host_route(route);
                                      return true;
                                  }),
                   routes_.end());
@@ -525,6 +594,57 @@ uint16_t Bridge::client_port() const {
     return 0;
 }
 
+bool resolve_bridge_peer_origin(uint64_t game_peer, const sockaddr_storage &route, RealmsPeerOrigin *origin,
+                                char *error, int error_capacity) {
+    sockaddr_in6 endpoint{};
+    if (!normalize_endpoint(route, &endpoint))
+        return write_error(error, error_capacity, "The engine UDP route is not a usable peer endpoint");
+
+    const auto &bridges = registry();
+    if (bridges.size() != 2)
+        return write_error(error, error_capacity, "The Steam/EOS bridge registry is incomplete");
+    // Keep route ownership and the SDK link stable until the query finishes.
+    std::scoped_lock lock(bridges[0]->mutex(), bridges[1]->mutex());
+    const Bridge *owner = nullptr;
+    const Bridge::HostRoute *matched = nullptr;
+    for (const Bridge *bridge : bridges) {
+        for (const Bridge::HostRoute &saved : bridge->routes_) {
+            if (!same_endpoint(saved.endpoint, endpoint))
+                continue;
+            if (matched != nullptr)
+                return write_error(error, error_capacity, "Multiple bridge routes match the engine UDP endpoint");
+            owner = bridge;
+            matched = &saved;
+        }
+    }
+    if (matched == nullptr) {
+        // A newly bound bridge socket can legitimately reuse the port, so live routes take precedence.
+        for (const Bridge *bridge : bridges)
+            for (const Bridge::RetiredEndpoint &retired : bridge->retired_endpoints_)
+                if (retired.game_peer == game_peer && same_endpoint(retired.endpoint, endpoint))
+                    return write_error(error, error_capacity, "The engine UDP route matches this peer's retired bridge endpoint");
+        origin->transport = REALMS_PEER_TRANSPORT_IP;
+        return true;
+    }
+    if (!owner->hosting_ || matched->game_peer != game_peer)
+        return write_error(error, error_capacity, "The engine UDP route belongs to a different or inactive bridge peer");
+
+    const BridgePeer *live = nullptr;
+    for (const BridgePeer &peer : owner->peers_) {
+        if (!peer.open || peer.client || peer.socket != matched->socket)
+            continue;
+        if (live != nullptr)
+            return write_error(error, error_capacity, "Multiple bridge links own the engine UDP endpoint");
+        live = &peer;
+    }
+    sockaddr_in6 current_endpoint{};
+    if (live == nullptr || !live->connected || !live->ready || live->link == 0 || live->game_peer != game_peer ||
+        live->remote != matched->remote || !socket_endpoint(matched->socket, &current_endpoint) ||
+        !same_endpoint(current_endpoint, endpoint))
+        return write_error(error, error_capacity, "No live bridge connection matches the engine UDP route");
+    return owner->transport_.peer_origin(*live, origin, error, error_capacity);
+}
+
 void release_bridge_peer(uint64_t game_peer) {
     for (Bridge *bridge : registry()) {
         std::lock_guard<std::mutex> lock(bridge->mutex());
@@ -535,7 +655,7 @@ void release_bridge_peer(uint64_t game_peer) {
 void stop_bridge_hosts() {
     for (Bridge *bridge : registry()) {
         std::lock_guard<std::mutex> lock(bridge->mutex());
-        bridge->stop_host("Realms host closed");
+        bridge->stop_host("Realms host closed", true);
     }
 }
 

@@ -15,14 +15,14 @@ local PADDING = 12
 local TEXT_WIDTH = 156
 local LABEL_HEIGHT = 26
 local CODE_HEIGHT = 36
-local BUTTON_WIDTH = 84
+local BUTTON_WIDTH = 112
 local BUTTON_HEIGHT = 32
 local BUTTON_GAP = 6
 local PANEL_WIDTH = PADDING + TEXT_WIDTH + PADDING + BUTTON_WIDTH + PADDING
 local PANEL_HEIGHT = PADDING + BUTTON_HEIGHT + BUTTON_GAP + BUTTON_HEIGHT + PADDING
 local TEXT_TOP = (PANEL_HEIGHT - LABEL_HEIGHT - CODE_HEIGHT) / 2
-local TOGGLE_ACTION = "hotkey_menu_special_1"
-local COPY_ACTION = "hotkey_menu_special_2"
+local ENTRY_ACTION = "hotkey_menu_special_1"
+local BUTTON_IDS = { TOGGLE_ID, COPY_ID }
 
 local function text_style(font_size, color, y, height)
 	local style = table.clone(UIFontSettings.body)
@@ -125,11 +125,9 @@ function InviteCodePanel.extend_definitions(definitions, parent, right_offset, t
 
 	widgets[PANEL_ID] = panel
 	widgets[TOGGLE_ID] = UIWidget.create_definition(button_template(), TOGGLE_ID, {
-		gamepad_action = TOGGLE_ACTION,
 		original_text = "",
 	})
 	widgets[COPY_ID] = UIWidget.create_definition(button_template(), COPY_ID, {
-		gamepad_action = COPY_ACTION,
 		original_text = mod:localize("invite_code_copy"),
 	})
 end
@@ -166,6 +164,7 @@ function InviteCodePanel.attach(view)
 	end
 
 	view._realms_invite_code_revealed = false
+	view._realms_invite_navigation = nil
 	widgets[TOGGLE_ID].content.hotspot.pressed_callback = function ()
 		toggle(view)
 	end
@@ -175,8 +174,67 @@ function InviteCodePanel.attach(view)
 	set_visible(view, false)
 end
 
--- Call every frame after the view's own update. The panel appears and disappears with the host code.
-function InviteCodePanel.update(view, input_service)
+function InviteCodePanel.navigation_active(view)
+	return view._realms_invite_navigation ~= nil
+end
+
+function InviteCodePanel.enter_navigation(view)
+	if mod._eos.host_code() then
+		view._realms_invite_navigation = 1
+	end
+end
+
+function InviteCodePanel.leave_navigation(view)
+	view._realms_invite_navigation = nil
+end
+
+function InviteCodePanel.add_navigation_legend(view)
+	for _, entry in ipairs(view._input_legend_element._entries) do
+		if entry.input_action == "back" then
+			view._realms_invite_back_entry = entry.id
+			view._realms_invite_back_label = entry.display_name
+			break
+		end
+	end
+	view._input_legend_element:add_entry(
+		"loc_realms_invite_code",
+		ENTRY_ACTION,
+		function ()
+			return not view._using_cursor_navigation and mod._eos.host_code() ~= nil
+				and not InviteCodePanel.navigation_active(view)
+		end,
+		function ()
+			InviteCodePanel.enter_navigation(view)
+		end,
+		"right_alignment"
+	)
+end
+
+function InviteCodePanel.handle_input(view, input_service)
+	if not InviteCodePanel.navigation_active(view) then
+		return false
+	end
+	if Managers.ui:using_cursor_navigation() or not mod._eos.host_code() then
+		InviteCodePanel.leave_navigation(view)
+	elseif input_service and not input_service:is_null_service() then
+		if input_service:get("back") then
+			InviteCodePanel.leave_navigation(view)
+		else
+			local change = input_service:get("navigate_up_continuous") and -1
+				or input_service:get("navigate_down_continuous") and 1
+			if change then
+				view._realms_invite_navigation = math.clamp(view._realms_invite_navigation + change, 1, #BUTTON_IDS)
+			end
+		end
+	end
+	return true
+end
+
+function InviteCodePanel.update(view, focused_button)
+	if view._realms_invite_back_entry then
+		view._input_legend_element:set_display_name(view._realms_invite_back_entry,
+			InviteCodePanel.navigation_active(view) and "loc_class_selection_button_back" or view._realms_invite_back_label)
+	end
 	local widgets = view._widgets_by_name
 	local panel = widgets[PANEL_ID]
 
@@ -189,15 +247,15 @@ function InviteCodePanel.update(view, input_service)
 	set_visible(view, code ~= nil)
 
 	if not code then
-		return
+		InviteCodePanel.leave_navigation(view)
+		view._realms_invite_code_revealed = false
 	end
-
-	if input_service and not input_service:is_null_service() and InputDevice.gamepad_active then
-		if input_service:get(TOGGLE_ACTION) then
-			toggle(view)
-		elseif input_service:get(COPY_ACTION) then
-			copy(view)
-		end
+	for index, id in ipairs(BUTTON_IDS) do
+		Style.focus_button(widgets[id], code ~= nil and not view._using_cursor_navigation
+			and (focused_button or view._realms_invite_navigation) == index)
+	end
+	if not code then
+		return
 	end
 
 	local revealed = view._realms_invite_code_revealed

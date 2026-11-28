@@ -22,10 +22,13 @@ local function client_boot()
 end
 
 local function target()
+	if Session.room_visibility() == "locked" then
+		return nil
+	end
 	if host_connection and not host_failed then
 		return local_id
 	end
-	if Session.is_active_client() then
+	if Session.is_active_client() and Session.room_visibility() == "public" then
 		return Managers.connection._connection_client._realms_steam_host
 	end
 end
@@ -55,18 +58,30 @@ function Steam.host_id()
 	return host_connection and not host_failed and local_id or nil
 end
 
-function Steam.join(steam_id)
+function Steam.available()
+	return local_id ~= nil
+end
+
+function Steam.is_pending()
+	return pending_target ~= nil
+end
+
+function Steam.cancel_pending_join()
+	pending_target = nil
+end
+
+function Steam.join(steam_id, password, expected_room_id)
 	if not local_id then
 		return false, mod:localize("steam_unavailable")
 	end
 	if steam_id == local_id then
 		return false, mod:localize("steam_join_self")
 	end
-	if pending_target == steam_id or Session.is_joining() then
+	if pending_target or Session.is_joining() or mod._eos and mod._eos.is_resolving() then
 		return false, mod:localize("error_join_already_pending")
 	end
 
-	pending_target = steam_id
+	pending_target = {steam_id = steam_id, password = password or "", expected_room_id = expected_room_id}
 
 	return true
 end
@@ -201,7 +216,7 @@ function Steam.update()
 
 			pending_target = nil
 
-			local started, start_error = Session.start_steam_client(join_target)
+			local started, start_error = Session.start_steam_client(join_target.steam_id, join_target.password, join_target.expected_room_id)
 
 			if started then
 				client_owned = true
@@ -224,6 +239,9 @@ end
 function Steam.settings_changed()
 	if local_id and Session.is_active_host() then
 		NativeSteam.password_changed(Managers.connection._connection_host:password_required())
+	end
+	if local_id then
+		publish(true)
 	end
 end
 

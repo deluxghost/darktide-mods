@@ -2,9 +2,10 @@ local mod = get_mod("Realms")
 
 local JoinTarget = {}
 
-function JoinTarget.parse(value)
+function JoinTarget.parse(value, format_error_key)
+	format_error_key = format_error_key or "error_join_target_format"
 	if type(value) ~= "string" or value == "" or string.find(value, "%s") then
-		return nil, nil, mod:localize("error_join_target_format")
+		return nil, nil, mod:localize(format_error_key)
 	end
 
 	local address
@@ -17,7 +18,7 @@ function JoinTarget.parse(value)
 	end
 
 	if not address or address == "" or not port_text or port_text == "" then
-		return nil, nil, mod:localize("error_join_target_format")
+		return nil, nil, mod:localize(format_error_key)
 	end
 
 	local port = string.match(port_text, "^%d+$") and tonumber(port_text) or nil

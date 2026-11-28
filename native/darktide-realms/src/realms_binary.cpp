@@ -417,6 +417,10 @@ bool flush_channel(uint32_t id, Channel &channel, uint64_t now) {
 
 } // namespace
 
+uint32_t RealmsRuntime_BinaryWireVersion(void) {
+    return kWireVersion;
+}
+
 int RealmsRuntime_AttachBinaryChannel(uint32_t id, const char *peer_text, int is_host, char *error, int capacity) {
     uint64_t peer = 0;
     if (id == 0 || (is_host != 0 && is_host != 1) ||

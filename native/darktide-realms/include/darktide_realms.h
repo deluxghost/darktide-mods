@@ -61,6 +61,23 @@ typedef struct RealmsResolvedAddresses {
     char addresses[REALMS_RUNTIME_MAX_RESOLVED_ADDRESSES][REALMS_RUNTIME_ADDRESS_CAPACITY];
 } RealmsResolvedAddresses;
 
+typedef enum RealmsPeerTransport {
+    REALMS_PEER_TRANSPORT_UNKNOWN = 0,
+    REALMS_PEER_TRANSPORT_IP = 1,
+    REALMS_PEER_TRANSPORT_STEAM = 2,
+    REALMS_PEER_TRANSPORT_EOS = 3
+} RealmsPeerTransport;
+
+typedef struct RealmsPeerOrigin {
+    uint32_t struct_size;
+    uint32_t transport;
+    uint32_t steam_friend;
+} RealmsPeerOrigin;
+
+// Reads the current engine route, not a client-provided transport label. Game thread only.
+REALMS_RUNTIME_API int RealmsRuntime_GetPeerOrigin(const char *peer_id, RealmsPeerOrigin *origin,
+                                                   char *error, int error_capacity);
+
 typedef enum RealmsSteamEventType {
     REALMS_STEAM_EVENT_JOIN_REQUESTED = 1,
     REALMS_STEAM_EVENT_CLIENT_READY = 2,
@@ -110,6 +127,14 @@ REALMS_RUNTIME_API void RealmsRuntime_SteamShutdown(void);
 #define REALMS_EOS_ID_CAPACITY 33
 #define REALMS_EOS_TEXT_CAPACITY 64
 #define REALMS_EOS_CODE_LENGTH 6
+// Realms advertisement budget (not SDK string-value limits); CODE and PUBLIC reserve two attributes.
+// Keep in sync with protocol/room_metadata.lua and runtime/eos.lua.
+#define REALMS_EOS_ROOM_MAX_ATTRIBUTES (64 - 2)
+#define REALMS_EOS_ROOM_MAX_KEY_BYTES 64
+#define REALMS_EOS_ROOM_MAX_VALUE_BYTES 900
+#define REALMS_EOS_MISSION_ID_MAX_BYTES 256
+#define REALMS_EOS_ROOM_PAYLOAD_CAPACITY \
+    (REALMS_EOS_ROOM_MAX_ATTRIBUTES * (REALMS_EOS_ROOM_MAX_KEY_BYTES + REALMS_EOS_ROOM_MAX_VALUE_BYTES + 2) + 1)
 
 typedef enum RealmsEosState {
     REALMS_EOS_STATE_STOPPED = 0,
@@ -131,7 +156,9 @@ typedef enum RealmsEosEventType {
     REALMS_EOS_EVENT_HOST_CODE_FAILED = 19,
     REALMS_EOS_EVENT_CODE_RESOLVED = 20,
     REALMS_EOS_EVENT_CODE_FAILED = 21,
-    REALMS_EOS_EVENT_LOG = 22
+    REALMS_EOS_EVENT_LOG = 22,
+    REALMS_EOS_EVENT_ROOMS_FOUND = 23,
+    REALMS_EOS_EVENT_ROOMS_FAILED = 24
 } RealmsEosEventType;
 
 typedef enum RealmsEosCodeError {
@@ -179,11 +206,38 @@ REALMS_RUNTIME_API void RealmsRuntime_EosStopHost(void);
 // Opens or closes the invite code of the running host without touching connected peers.
 REALMS_RUNTIME_API void RealmsRuntime_EosSetInvitesOpen(int open);
 REALMS_RUNTIME_API void RealmsRuntime_EosSetPasswordRequired(int required);
-REALMS_RUNTIME_API int RealmsRuntime_EosResolveCode(const char *code, char *error, int error_capacity);
+// Invite lookup completion events carry request_id as decimal text. One invite lookup runs at a time.
+REALMS_RUNTIME_API int RealmsRuntime_EosResolveCodeRequest(uint32_t request_id, const char *code,
+                                                           char *error, int error_capacity);
 REALMS_RUNTIME_API int RealmsRuntime_EosConnect(const char *remote_id, const char *game_peer_id, int password_supplied, char *error, int error_capacity);
 REALMS_RUNTIME_API void RealmsRuntime_EosDisconnect(void);
 REALMS_RUNTIME_API int RealmsRuntime_EosPollEvent(RealmsEosEvent *event, char *error, int error_capacity);
 REALMS_RUNTIME_API int RealmsRuntime_EosStatus(RealmsEosStatus *status, char *error, int error_capacity);
+// Schema-1 payload is KEY<TAB>VALUE<LF> attributes, copied by the call. CTX and COMPAT each hold one JSON value, not fragments.
+// Uses the REALMS_EOS_ROOM_* application budgets above; packet capacity includes a trailing NUL. CODE/PUBLIC are runtime-owned.
+REALMS_RUNTIME_API int RealmsRuntime_EosSetRoomAdvertisement(int publicly_listed, const char *payload,
+                                                             char *error, int error_capacity);
+// Completion events carry request_id in text and the result count in code. One public search runs at a time.
+// Searches joinable public rooms. Password: -1 (any), 0 (none), 1 (required).
+// mission_ids is a semicolon-separated UTF-8 list (1..REALMS_EOS_MISSION_ID_MAX_BYTES per ID), copied by the call.
+// No advertisement-value budget is applied to the complete query; EOS parameter/find failures report through the search event.
+// mission_ids_len excludes the NUL terminator; 0 omits the mission filter. mission_exclude is 0 (include) or 1 (exclude).
+// A 0 difficulty_mask omits its filter. Bits 0-9: uprising, malice, heresy, damnation, auric,
+// havoc_1_29, havoc_30_34, havoc_35_39, havoc_40_plus, nonstandard.
+// A 0 region_mask omits its filter. Bits 0-10: unknown, afr-south, ap-central,
+// ap-north, ap-south, eu, hk, mei, sa, us-east, us-west. Matches protocol/room_region.lua.
+REALMS_RUNTIME_API int RealmsRuntime_EosSearchRoomsWithFilters(uint32_t request_id, uint32_t max_results,
+                                                              int32_t password_required, const char *mission_ids,
+                                                              uint32_t mission_ids_len, uint32_t mission_exclude,
+                                                              uint32_t difficulty_mask, uint32_t region_mask, char *error, int error_capacity);
+// Both search types share nonzero caller-assigned IDs; do not reuse an ID while an old request can still complete.
+// Retires a request without a completion event and invalidates its public snapshot, if any.
+REALMS_RUNTIME_API void RealmsRuntime_EosCancelSearch(uint32_t request_id);
+// Copies an immutable result (zero-based index); insufficient buffers fail without truncation.
+// Snapshot expires on cancellation, the next accepted public search, host stop, or EOS stop.
+REALMS_RUNTIME_API int RealmsRuntime_EosReadRoom(uint32_t request_id, uint32_t index, char *remote,
+                                                int remote_capacity, char *payload, int payload_capacity,
+                                                char *error, int error_capacity);
 
 typedef struct RealmsBinaryMessage {
     uint32_t struct_size;
@@ -298,6 +352,9 @@ REALMS_RUNTIME_API int RealmsRuntime_ReapAbandonedPeerTransportState(uint32_t id
 // The caller must initialize event->struct_size to sizeof(RealmsRuntimeEvent).
 // Non-null output buffers are inspected only when an event is available. API failure does not consume the event.
 REALMS_RUNTIME_API int RealmsRuntime_PollEvent(RealmsRuntimeEvent *event, char *error, int error_capacity);
+
+// Binary frame protocol version used on the wire, not the local DLL ABI version.
+REALMS_RUNTIME_API uint32_t RealmsRuntime_BinaryWireVersion(void);
 
 // Private Realms transport. Attach only channels admitted by the Realms session handshake.
 REALMS_RUNTIME_API int RealmsRuntime_AttachBinaryChannel(uint32_t channel_id, const char *peer_id, int is_host,

@@ -86,6 +86,12 @@ if not pcall(ffi.typeof, "RealmsRuntime_CDEF") then
 			uint64_t dropped_reference_frames;
 		} RealmsVoiceStats;
 
+		typedef struct RealmsPeerOrigin {
+			uint32_t struct_size;
+			uint32_t transport;
+			uint32_t steam_friend;
+		} RealmsPeerOrigin;
+
 		int RealmsRuntime_Initialize(char* error, int error_capacity);
 		uint32_t RealmsRuntime_MaximumHostMembers(void);
 		int RealmsRuntime_ResolveAddresses(const char* address, RealmsResolvedAddresses* resolved,
@@ -94,12 +100,14 @@ if not pcall(ffi.typeof, "RealmsRuntime_CDEF") then
 		int RealmsRuntime_StartLocalSession(const char* local_account_id, const char* local_peer_id,
 			int requested_listen_port, int* listen_udp_port, int* start_error_code, char* error, int error_capacity);
 		int RealmsRuntime_IsPeerConnected(const char* peer_id, int* connected, char* error, int error_capacity);
+		int RealmsRuntime_GetPeerOrigin(const char* peer_id, RealmsPeerOrigin* origin, char* error, int error_capacity);
 		int RealmsRuntime_ReleasePeerTransportState(const char* peer_id, char* error, int error_capacity);
 		int RealmsRuntime_AdoptPeerTransportState(const char* peer_id, char* error, int error_capacity);
 		int RealmsRuntime_ReapAbandonedPeerTransportState(uint32_t idle_timeout_ms, int* reaped_count,
 			char* error, int error_capacity);
 		int RealmsRuntime_PollEvent(RealmsRuntimeEvent* event, char* error, int error_capacity);
 		int RealmsRuntime_CloseLocalSession(char* error, int error_capacity);
+		uint32_t RealmsRuntime_BinaryWireVersion(void);
 		int RealmsRuntime_AttachBinaryChannel(uint32_t channel_id, const char* peer_id, int is_host,
 			char* error, int error_capacity);
 		int RealmsRuntime_DetachBinaryChannel(uint32_t channel_id, char* error, int error_capacity);

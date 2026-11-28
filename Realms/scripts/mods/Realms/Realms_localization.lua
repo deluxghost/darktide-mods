@@ -7,10 +7,6 @@ local localization = {
 		en = "Adds LAN and P2P multiplayer to Darktide. Host your own modded local server.",
 		["zh-cn"] = "为暗潮添加局域网和 P2P 联机。主持你自己的本地模组服务器。",
 	},
-	join_server = {
-		en = "Join server",
-		["zh-cn"] = "加入服务器",
-	},
 	join_steam_password_title = {
 		en = "Server password",
 		["zh-cn"] = "服务器密码",
@@ -51,9 +47,13 @@ local localization = {
 		en = "You cannot join your own server.",
 		["zh-cn"] = "无法加入自己主持的服务器。",
 	},
+	join_server = {
+		en = "Join a Realm",
+		["zh-cn"] = "加入领域",
+	},
 	join_server_description = {
-		en = "Open the Realms server connection view.",
-		["zh-cn"] = "打开领域服务器连接界面。",
+		en = "Open the Realm browser.",
+		["zh-cn"] = "打开领域房间列表。",
 	},
 	join_server_button = {
 		en = "Open",
@@ -66,6 +66,14 @@ local localization = {
 	hide_join_server_address_description = {
 		en = "Mask the server address in the Join Server view. This only changes its on-screen appearance.",
 		["zh-cn"] = "在加入服务器界面中隐藏服务器地址。这只会改变屏幕上的显示。",
+	},
+	show_room_names = {
+		en = "Show room names",
+		["zh-cn"] = "显示房间名称",
+	},
+	show_room_names_description = {
+		en = "Replace map zones in the room list with room names.",
+		["zh-cn"] = "用房间名称替换列表中的地图区域。",
 	},
 	server_settings = {
 		en = "Server settings",
@@ -111,13 +119,33 @@ local localization = {
 		en = "Allow every player to change their loadout while a Realms mission is in progress.",
 		["zh-cn"] = "允许所有玩家在领域任务进行期间切换战斗配备。",
 	},
-	private_mode = {
-		en = "Private mode",
-		["zh-cn"] = "私人模式",
+	room_name = {
+		en = "Room name",
+		["zh-cn"] = "房间名称",
 	},
-	private_mode_description = {
-		en = "Reject new connections while enabled. Players already connected are not affected.",
-		["zh-cn"] = "启用后拒绝新的连接。已经连接的玩家不受影响。",
+	room_name_description = {
+		en = "Up to 24 characters. Leave empty for no name.",
+		["zh-cn"] = "最多 24 个字符，留空则不命名。",
+	},
+	room_visibility = {
+		en = "Room mode",
+		["zh-cn"] = "房间模式",
+	},
+	room_visibility_description = {
+		en = "Public: anyone can join.\nPrivate: only Steam friends or players connecting directly can join. With cross-platform play enabled, players with an invite code can also join.\nLocked: reject new connections. Players already connected are not affected.",
+		["zh-cn"] = "公开：所有人都可以加入。\n私密：仅允许 Steam 好友或直连玩家加入。启用跨平台联机后，也可通过邀请码加入。\n锁定：拒绝新的连接。已经连接的玩家不受影响。",
+	},
+	room_visibility_public = {
+		en = "Public",
+		["zh-cn"] = "公开",
+	},
+	room_visibility_private = {
+		en = "Private",
+		["zh-cn"] = "私密",
+	},
+	room_visibility_locked = {
+		en = "Locked",
+		["zh-cn"] = "锁定",
 	},
 	max_players = {
 		en = "Maximum players",
@@ -207,13 +235,21 @@ local localization = {
 		en = "address:port, [IPv6]:port or invite code",
 		["zh-cn"] = "地址:端口、[IPv6]:端口 或邀请码",
 	},
+	join_server_address_direct = {
+		en = "Server address",
+		["zh-cn"] = "服务器地址",
+	},
+	join_server_address_placeholder_direct = {
+		en = "address:port or [IPv6]:port",
+		["zh-cn"] = "地址:端口 或 [IPv6]:端口",
+	},
 	enable_crossplay = {
 		en = "Enable PC cross-platform play",
 		["zh-cn"] = "启用 PC 跨平台联机",
 	},
 	enable_crossplay_description = {
-		en = "Play across platforms through Epic Online Services. Supports Steam and the Xbox app for PC, joining with invite codes.",
-		["zh-cn"] = "通过 Epic Online Services 进行跨平台联机。支持 Steam 版和 Xbox PC 版，使用邀请码加入。",
+		en = "Play across Steam and the Xbox app for PC through Epic Online Services. When enabled, you can browse public Realms or join with an invite code.",
+		["zh-cn"] = "通过 Epic Online Services 在 Steam 版与 Xbox PC 版之间联机。启用后可搜索公开领域，或使用邀请码加入。",
 	},
 	invite_code = {
 		en = "Invite code",
@@ -242,6 +278,102 @@ local localization = {
 	join_server_connect = {
 		en = "Connect",
 		["zh-cn"] = "连接",
+	},
+	lobby_title = {
+		en = "Join a Realm",
+		["zh-cn"] = "加入领域",
+	},
+	lobby_manual_join = {
+		en = "Join by address or invite code",
+		["zh-cn"] = "通过地址或邀请码加入",
+	},
+	lobby_manual_join_direct = {
+		en = "Join by address",
+		["zh-cn"] = "通过地址加入",
+	},
+	lobby_join = {
+		en = "Join",
+		["zh-cn"] = "加入",
+	},
+	lobby_search = {
+		en = "Search",
+		["zh-cn"] = "搜索",
+	},
+	lobby_mission = {
+		en = "Mission",
+		["zh-cn"] = "任务",
+	},
+	lobby_difficulty = {
+		en = "Difficulty",
+		["zh-cn"] = "难度",
+	},
+	lobby_region = {
+		en = "Region",
+		["zh-cn"] = "区域",
+	},
+	lobby_region_unknown = {
+		en = "Unknown",
+		["zh-cn"] = "未知",
+	},
+	lobby_any = {
+		en = "Any",
+		["zh-cn"] = "不限",
+	},
+	lobby_selected_count = {
+		en = "%d selected",
+		["zh-cn"] = "已选 %d 项",
+	},
+	lobby_other_missions = {
+		en = "Other",
+		["zh-cn"] = "其他",
+	},
+	lobby_no_password = {
+		en = "No Password",
+		["zh-cn"] = "无密码",
+	},
+	lobby_has_password = {
+		en = "Password",
+		["zh-cn"] = "有密码",
+	},
+	lobby_found_count = {
+		en = "Found %d",
+		["zh-cn"] = "找到 %d",
+	},
+	lobby_more_count = {
+		en = "%d more",
+		["zh-cn"] = "另有 %d 项",
+	},
+	lobby_not_accepting_joins = {
+		en = "This room is not currently accepting joins.",
+		["zh-cn"] = "此房间当前不接受加入。",
+	},
+	lobby_search_failed = {
+		en = "Room search failed.",
+		["zh-cn"] = "公开房间搜索失败。",
+	},
+	lobby_crossplay_disabled = {
+		en = "Browsing public Realms requires cross-platform play.\nWhen cross-platform play is disabled, you can still join by server address.",
+		["zh-cn"] = "浏览公开领域需要启用跨平台联机。\n未启用时，也可通过服务器地址直接加入。",
+	},
+	lobby_difficulty_nonstandard = {
+		en = "Nonstandard",
+		["zh-cn"] = "非标准难度",
+	},
+	lobby_difficulty_havoc_1_29 = {
+		en = "Havoc 1-29",
+		["zh-cn"] = "浩劫 1-29",
+	},
+	lobby_difficulty_havoc_30_34 = {
+		en = "Havoc 30-34",
+		["zh-cn"] = "浩劫 30-34",
+	},
+	lobby_difficulty_havoc_35_39 = {
+		en = "Havoc 35-39",
+		["zh-cn"] = "浩劫 35-39",
+	},
+	lobby_difficulty_havoc_40_plus = {
+		en = "Havoc 40",
+		["zh-cn"] = "浩劫 40",
 	},
 	preparation_skills_header = {
 		en = "Skills",
@@ -299,6 +431,14 @@ local localization = {
 		en = "No server address was entered.",
 		["zh-cn"] = "未填写服务器地址。",
 	},
+	error_join_target_required = {
+		en = "No server address or invite code was entered.",
+		["zh-cn"] = "未填写服务器地址或邀请码。",
+	},
+	error_server_address_format = {
+		en = "The server address is invalid.",
+		["zh-cn"] = "服务器地址无效。",
+	},
 	error_join_target_format = {
 		en = "The server address or invite code is invalid.",
 		["zh-cn"] = "服务器地址或邀请码无效。",
@@ -354,6 +494,7 @@ local localization = {
 }
 
 local native_localization = {
+	loc_realms_invite_code = localization.invite_code,
 	loc_realms_chat_channel = {
 		en = "Realm",
 		["zh-cn"] = "领域",
@@ -390,9 +531,17 @@ local native_localization = {
 		en = "Failed to connect to the Realms server. Check that the server address is correct.",
 		["zh-cn"] = "无法连接到领域服务器。请检查服务器地址是否正确。",
 	},
-	loc_realms_server_private = {
-		en = "The Realms server is private and is not accepting new connections.",
-		["zh-cn"] = "领域服务器已设为私人，当前不接受新的连接。",
+	loc_realms_server_locked = {
+		en = "The Realms server is locked and is not accepting new connections.",
+		["zh-cn"] = "领域服务器已锁定，当前不接受新的连接。",
+	},
+	loc_realms_friend_required = {
+		en = "This private Realm only accepts Steam connections from the host's friends.",
+		["zh-cn"] = "此私密领域仅接受房主 Steam 好友的 Steam 连接。",
+	},
+	loc_realms_invite_required = {
+		en = "A valid invite code is required to join this private Realm through cross-platform play.",
+		["zh-cn"] = "通过跨平台联机加入此私密领域需要有效的邀请码。",
 	},
 	loc_realms_server_full = {
 		en = "The Realms server is full.",

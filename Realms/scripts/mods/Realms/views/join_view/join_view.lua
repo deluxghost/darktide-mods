@@ -5,6 +5,7 @@ local TextInputUtils = dmf:io_dofile("dmf/scripts/mods/dmf/modules/ui/options/te
 local JoinTarget = mod:io_dofile("Realms/scripts/mods/Realms/core/join_target")
 local NativeEos = mod:io_dofile("Realms/scripts/mods/Realms/runtime/eos")
 local Session = mod._session
+local Style = mod:io_dofile("Realms/scripts/mods/Realms/views/realms_view_style")
 local definitions = mod:io_dofile("Realms/scripts/mods/Realms/views/join_view/join_view_definitions")
 
 local SERVER_ADDRESS_SETTING_ID = "join_server_address"
@@ -107,7 +108,21 @@ RealmsJoinView.on_enter = function (self)
 	end
 
 	self:_setup_input_legend()
+	self:_update_join_target_labels()
 	self:_update_focus()
+end
+
+RealmsJoinView._update_join_target_labels = function (self)
+	if self._join_context then return end
+	local enabled = mod._eos.enabled()
+	if self._invite_codes_enabled == enabled then return end
+	self._invite_codes_enabled = enabled
+	local label = mod:localize(enabled and "join_server_address" or "join_server_address_direct")
+	local input = self._widgets_by_name.server_address_input.content
+	self._widgets_by_name.server_address_label.content.text = label
+	input.placeholder_text = mod:localize(enabled and "join_server_address_placeholder" or "join_server_address_placeholder_direct")
+	input.virtual_keyboard_title = label
+	self:_set_error()
 end
 
 RealmsJoinView._setup_input_legend = function (self)
@@ -128,6 +143,9 @@ RealmsJoinView._update_focus = function (self)
 
 		hotspot.is_focused = focused
 		hotspot.is_selected = focused
+		if self._focus_names[i] == "connect_button" then
+			Style.focus_button(self._widgets_by_name.connect_button, focused)
+		end
 	end
 end
 
@@ -170,6 +188,7 @@ RealmsJoinView._handle_input = function (self, input_service, dt, t)
 end
 
 RealmsJoinView.update = function (self, dt, t, input_service)
+	self:_update_join_target_labels()
 	local pass_input, pass_draw = RealmsJoinView.super.update(self, dt, t, input_service)
 
 	if input_service then
@@ -279,11 +298,19 @@ RealmsJoinView.cb_on_connect_pressed = function (self)
 
 	local address_value = self._widgets_by_name.server_address_input.content.input_text or ""
 	local password = self._widgets_by_name.password_input.content.input_text or ""
-	local invite_code = NativeEos.normalize_code(address_value)
+	local enabled = mod._eos.enabled()
+	if address_value == "" then
+		self:_set_error(mod:localize(enabled and "error_join_target_required" or "error_server_address_required"))
+		return
+	end
+	local invite_code = enabled and NativeEos.normalize_code(address_value)
 
 	if invite_code then
-		-- Addresses always carry a port, so a bare six-character value can only be an invite code.
-		local accepted, join_error = mod._eos.join(invite_code, password, callback(self, "_report_code_failure"))
+		local report_state = { view = self }
+		local accepted, join_error = mod._eos.join(invite_code, password, function (message)
+			local view = report_state.view
+			return view and view:_report_code_failure(message) or false
+		end)
 
 		if not accepted then
 			self:_set_error(join_error)
@@ -292,13 +319,15 @@ RealmsJoinView.cb_on_connect_pressed = function (self)
 		end
 
 		-- Stay open until the code resolves so a lookup failure is reported here.
+		self._code_failure_report = report_state
 		self._resolving_code = true
 		self:_set_error()
 
 		return
 	end
 
-	local server_address, server_port, parse_error = JoinTarget.parse(address_value)
+	local format_error_key = enabled and "error_join_target_format" or "error_server_address_format"
+	local server_address, server_port, parse_error = JoinTarget.parse(address_value, format_error_key)
 
 	if not server_address then
 		self:_set_error(parse_error)
@@ -333,6 +362,10 @@ end
 
 RealmsJoinView.on_exit = function (self)
 	-- Failures that arrive after the view closes become notifications.
+	if self._code_failure_report then
+		self._code_failure_report.view = nil
+		self._code_failure_report = nil
+	end
 	self._resolving_code = false
 	for i = 1, #self._input_names do
 		finish_editing(self._widgets_by_name[self._input_names[i]].content)

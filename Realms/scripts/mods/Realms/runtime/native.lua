@@ -7,6 +7,7 @@ local Native = {}
 
 local RUNTIME_PATH = "../mods/Realms/bin/darktide-realms.dll"
 local ERROR_CAPACITY = 1024
+local PEER_TRANSPORTS = {[1] = "ip", [2] = "steam", [3] = "eos"}
 local EVENT_TYPES = {
 	error = 1,
 	peer_discovered = 2,
@@ -188,6 +189,30 @@ function Native.is_peer_connected(peer_id)
 	end
 
 	return connected[0] ~= 0
+end
+
+function Native.peer_origin(peer_id)
+	local runtime, runtime_error = initialized_runtime()
+
+	if not runtime then
+		return nil, runtime_error
+	end
+
+	local origin = ffi.new("RealmsPeerOrigin")
+	local error_buffer = new_error_buffer()
+	origin.struct_size = ffi.sizeof(origin)
+
+	if runtime.RealmsRuntime_GetPeerOrigin(peer_id, origin, error_buffer, ERROR_CAPACITY) == 0 then
+		return nil, read_error(error_buffer)
+	end
+
+	local transport = PEER_TRANSPORTS[tonumber(origin.transport)]
+
+	if not transport then
+		return nil, "Realms connection transport is unknown"
+	end
+
+	return {transport = transport, steam_friend = origin.steam_friend ~= 0}
 end
 
 function Native.release_peer_transport_state(peer_id)

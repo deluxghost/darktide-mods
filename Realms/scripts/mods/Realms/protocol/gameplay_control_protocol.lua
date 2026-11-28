@@ -18,7 +18,8 @@ local MESSAGE_VALIDATORS = {
 	profile_cancel = ProfileUpdate.valid_pending_data,
 	profile_update = ProfileUpdate.valid_update_data,
 	server_settings = function (data)
-		return table.size(data) == 2
+		return table.size(data) == 3
+			and (data.room_visibility == "public" or data.room_visibility == "private" or data.room_visibility == "locked")
 			and type(data.max_members) == "number"
 			and data.max_members % 1 == 0
 			and data.max_members >= 2
