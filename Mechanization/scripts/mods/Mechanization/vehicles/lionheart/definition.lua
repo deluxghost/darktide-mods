@@ -1,4 +1,5 @@
 local mod = get_mod("Mechanization")
+local Allowlists = mod.load_module("runtime/package_allowlists")
 local Interpolation = mod.load_module("network/interpolation")
 local Settings = mod.load_module("vehicles/lionheart/settings")
 local Controller = mod.load_module("vehicles/lionheart/controller")
@@ -7,9 +8,9 @@ local Lionheart = {
 	id = "lionheart",
 	name = "vehicle_lionheart",
 	packages = {
-		"content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+		Allowlists.camera_lionheart,
 		"content/levels/ui/mission_intro/mission_intro",
-		"content/levels/ui/barber_character_mindwipe/barber_character_mindwipe",
+		Allowlists.barber_both,
 		"content/fx/particles/explosions/tank_wall_explosion",
 		"wwise/events/weapon/play_explosion_grenade_frag_ogryn",
 		"content/fx/particles/weapons/rifles/lasgun/lasgun_beam_krieg_charged",

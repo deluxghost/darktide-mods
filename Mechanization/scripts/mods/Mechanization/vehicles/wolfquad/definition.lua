@@ -1,11 +1,12 @@
 local mod = get_mod("Mechanization")
+local Allowlists = mod.load_module("runtime/package_allowlists")
 local Interpolation = mod.load_module("network/interpolation")
 local Settings = mod.load_module("vehicles/wolfquad/settings")
 local Wolfquad = {
 	id = "wolfquad",
 	name = "vehicle_wolfquad",
 	packages = {
-		"content/levels/expeditions/opportunities/wastes/op_48m_power_station_002/world",
+		Allowlists.wolfquad,
 		"wwise/events/weapon/play_2h_chainsword",
 		"content/levels/ui/mission_intro/mission_intro",
 	},

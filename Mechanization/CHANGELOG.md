@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Vehicle assets are now loaded asynchronously on demand and automatically unloaded after being unused
+- Reduced resource loading and memory usage
+
 ## 1.4.0
 
 - Added customizable vehicle options (host only)

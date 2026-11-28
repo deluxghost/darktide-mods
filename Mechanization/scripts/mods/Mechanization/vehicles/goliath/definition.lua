@@ -1,14 +1,15 @@
 local mod = get_mod("Mechanization")
+local Allowlists = mod.load_module("runtime/package_allowlists")
 local Settings = mod.load_module("vehicles/goliath/settings")
 local Interpolation = mod.load_module("network/interpolation")
 local Goliath = {
 	id = "goliath",
 	name = "vehicle_goliath",
 	packages = {
-		"content/levels/expeditions/opportunities/wastes/op_32m_aa_turrent_001/world",
-		"content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+		Allowlists.goliath_truck,
+		Allowlists.camera_goliath,
 		"content/levels/ui/mission_intro/mission_intro",
-		"content/levels/ui/barber_character_mindwipe/barber_character_mindwipe",
+		Allowlists.barber_both,
 	},
 	settings = Settings,
 	controller = mod.load_module("vehicles/goliath/controller"),

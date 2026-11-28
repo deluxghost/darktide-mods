@@ -1,4 +1,5 @@
 /assets/*/build/
-/assets/*/__pycache__/
 /build/
 /output/
+__pycache__/
+*.py[cod]
