@@ -150,4 +150,87 @@ function Native.filter_detach(ticket)
 	return true, nil, 0
 end
 
+local unit_rig_checked
+local function check_unit_rig(runtime)
+	if unit_rig_checked then return true end
+	local available, abi = pcall(function ()
+		return tonumber(runtime.MechRuntime_UnitMaterialAbiVersion())
+	end)
+	if not available or abi ~= 2 then
+		return false, "Runtime-derived dozer materials require an updated Mechanization runtime and a game restart"
+	end
+	local has_rig, rig_abi = pcall(function ()
+		return tonumber(runtime.MechRuntime_UnitRigAbiVersion())
+	end)
+	if not has_rig or rig_abi ~= 1 then
+		return false, "The derived dozer arm and root require an updated Mechanization runtime and a game restart"
+	end
+	unit_rig_checked = true
+	return true
+end
+
+function Native.unit_initialize()
+	local runtime, load_error = load_runtime()
+	if not runtime then return false, load_error end
+	local supported, support_error = check_unit_rig(runtime)
+	if not supported then return false, support_error end
+	if state.unit_initialized then
+		return true
+	end
+	-- Let SimpleAssets install its queue hook first via a read-only state query.
+	-- Native validates the chain and pins the previous target.
+	local assets = get_mod("SimpleAssets")
+	if assets then
+		local peer = assets._simple_assets_native_runtime
+		if not peer or not peer.resource_state then
+			return false, "SimpleAssets resource runtime is unavailable; restart after loading both mods"
+		end
+		local ok, err = pcall(peer.resource_state, "unit", "mods/Mechanization/__native_probe__.unit")
+		if not ok then return false, "SimpleAssets initialization probe failed: " .. tostring(err) end
+	end
+	local available = pcall(function ()
+		assert(runtime.MechRuntime_UnitInitialize and runtime.MechRuntime_UnitBegin
+			and runtime.MechRuntime_UnitPoll and runtime.MechRuntime_UnitRelease
+			and runtime.MechRuntime_UnitReleaseSync)
+	end)
+	if not available then
+		return false, "Dozer resources require an updated Mechanization runtime and a game restart"
+	end
+	error_buffer[0] = 0
+	if runtime.MechRuntime_UnitInitialize(error_buffer, ERROR_CAPACITY) ~= 0 then
+		return false, read_error(error_buffer)
+	end
+	state.unit_initialized = true
+	return true
+end
+
+function Native.unit_begin()
+	local ok, err = Native.unit_initialize()
+	if not ok then return false, err end
+	error_buffer[0] = 0
+	if state.runtime.MechRuntime_UnitBegin(error_buffer, ERROR_CAPACITY) ~= 0 then
+		return false, read_error(error_buffer)
+	end
+	return true
+end
+
+function Native.unit_poll()
+	if not state.unit_initialized then return nil, "Dozer resources are not initialized" end
+	local supported, support_error = check_unit_rig(state.runtime)
+	if not supported then return nil, support_error end
+	error_buffer[0] = 0
+	local rc = state.runtime.MechRuntime_UnitPoll(error_buffer, ERROR_CAPACITY)
+	if rc < 0 then return nil, read_error(error_buffer) end
+	return rc == 1
+end
+
+function Native.unit_release(immediate)
+	if not state.unit_initialized then return true end
+	error_buffer[0] = 0
+	local release = immediate and state.runtime.MechRuntime_UnitReleaseSync or state.runtime.MechRuntime_UnitRelease
+	local rc = release(error_buffer, ERROR_CAPACITY)
+	if rc < 0 then return nil, read_error(error_buffer) end
+	return rc == 0
+end
+
 return Native

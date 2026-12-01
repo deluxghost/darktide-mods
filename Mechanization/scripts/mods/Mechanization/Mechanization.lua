@@ -12,6 +12,7 @@ local Session = mod.load_module("session")
 local ScriptCamera = require("scripts/foundation/utilities/script_camera")
 local View = mod.load_module("camera")
 local RiderPose = mod.load_module("players/rider_pose")
+local Tagging = mod.load_module("players/tagging")
 mod.session = Session
 mod.load_module("ui/crosshair").install(Session)
 mod.load_module("physics/minions").install(Session)
@@ -35,7 +36,10 @@ mod:hook_safe(CLASS.PositionLookupManager, "pre_update", function ()
 		Session.update(Managers.time:delta_time("gameplay"))
 	end
 end)
-mod.on_unload = Session.stop
+mod.on_unload = function (exit_game)
+	Tagging.uninstall()
+	Session.stop(exit_game)
+end
 mod.on_setting_changed = function (id)
 	if id == "enabled" then
 		Session.settings_changed()
@@ -109,6 +113,7 @@ local function camera_pose (v, occupant)
 end
 
 mod.camera_pose = camera_pose
+Tagging.install(Session)
 
 mod:hook(CLASS.CameraManager, "_update_camera_properties", function (func, self, camera, shadow_camera, nodes, data, viewport)
 	local v, occupant = Session.for_unit(self:_current_node(nodes):root_unit())

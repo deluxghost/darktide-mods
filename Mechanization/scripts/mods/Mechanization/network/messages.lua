@@ -364,6 +364,9 @@ Messages.install = function (session)
 			if occupant.platform then
 				Platform.receive_input(v, occupant, input.platform, finite)
 			end
+			if v.type.receive_input then
+				v.type.receive_input(v, occupant, input)
+			end
 		end
 	end
 

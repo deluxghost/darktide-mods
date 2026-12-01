@@ -1,8 +1,15 @@
 local mod = get_mod("Mechanization")
 local Motion = mod.load_module("physics/motion")
-local Contacts = mod.load_module("physics/contacts")
 local GroundInertia = {}
 local CONTACT_EPSILON = 0.001
+
+local function land (v)
+	local forward = Quaternion.forward(Quaternion.from_yaw_pitch_roll(v.yaw, 0, 0))
+	local velocity = v.horizontal_velocity:unbox()
+	v.drive_speed = Vector3.dot(velocity, forward)
+	v.slide_contact = nil
+	v.airborne, v.vertical_speed = false, 0
+end
 
 GroundInertia.height = function (v, height, dt)
 	local settings = v.type.settings
@@ -20,8 +27,8 @@ GroundInertia.height = function (v, height, dt)
 	return height + (offset + velocity * dt) * decay
 end
 
-GroundInertia.record = function (v, origin, dt)
-	v.horizontal_velocity:store(Vector3.flat(v.position:unbox() - origin) / dt)
+GroundInertia.record = function (v, origin, dt, terminal)
+	v.horizontal_velocity:store(Vector3.flat(terminal or v.position:unbox() - origin) / dt)
 end
 
 GroundInertia.step = function (v, height, rotation, dt, vehicles)
@@ -30,19 +37,17 @@ GroundInertia.step = function (v, height, rotation, dt, vehicles)
 	local supported = height and origin.z - height <= clearance
 	if supported and (not v.airborne or v.vertical_speed <= 0) then
 		if v.airborne then
-			local forward = Vector3.normalize(Vector3.flat(Quaternion.forward(rotation)))
-			v.drive_speed = Vector3.dot(v.horizontal_velocity:unbox(), forward)
-			v.vertical_speed = 0
+			land(v)
 		end
 		v.airborne = false
 		return false
 	end
 	v.airborne = true
+	v.slide_contact = nil
 	-- Ground controls cannot redirect momentum or apply braking without contact.
 	local velocity = v.horizontal_velocity:unbox()
 	local destination = origin + velocity * dt
-	local resistance = Contacts.resistance(v, destination, rotation)
-	destination = origin + (destination - origin) * resistance
+	local forward = Vector3.normalize(Vector3.flat(Quaternion.forward(rotation)))
 	local next_height = origin.z + v.vertical_speed * dt - v.type.settings.gravity * dt * dt * 0.5
 	v.vertical_speed = v.vertical_speed - v.type.settings.gravity * dt
 	local floor = v.type.controller.support_height(v, destination, rotation)
@@ -52,23 +57,18 @@ GroundInertia.step = function (v, height, rotation, dt, vehicles)
 	end
 	-- Gravity and momentum share the same slide, so a steep face cannot hold the vehicle in midair.
 	destination.z = next_height
-	local position, contact_normal = Motion.translate(v, destination, rotation, vehicles)
+	local position, contact_normal, terminal, clear, minion_unit = Motion.translate(v, destination, rotation, vehicles, nil, dt)
 	local horizontal = Vector3.flat(position - origin) / dt
-	v.horizontal_velocity:store(horizontal / resistance)
-	local forward = Vector3.normalize(Vector3.flat(Quaternion.forward(rotation)))
+	v.horizontal_velocity:store(clear and velocity or Vector3.flat(terminal) / dt)
 	local longitudinal = Vector3.dot(horizontal, forward)
 	v.speed = Vector3.length(horizontal) * (longitudinal < 0 and -1 or 1)
-	if landing and math.abs(position.z - floor) <= CONTACT_EPSILON then
-		v.airborne = false
-		v.vertical_speed = 0
-		v.drive_speed = longitudinal
+	if not minion_unit and landing and math.abs(position.z - floor) <= CONTACT_EPSILON then
+		land(v)
 	elseif math.abs(position.z - next_height) > CONTACT_EPSILON then
-		local supported_hull = contact_normal and v.type.controller.supports_contact(v, contact_normal)
+		local supported_hull = not minion_unit and contact_normal and v.type.controller.supports_contact(v, contact_normal)
 		if supported_hull and position.z > next_height and v.vertical_speed <= 0 then
 			-- The chassis can rest on terrain before its wheels reach their landing height.
-			v.airborne = false
-			v.vertical_speed = 0
-			v.drive_speed = longitudinal
+			land(v)
 		else
 			v.vertical_speed = (position.z - origin.z) / dt
 		end

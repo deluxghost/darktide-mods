@@ -1,8 +1,6 @@
 local mod = get_mod("Mechanization")
 local Settings = mod.load_module("vehicles/valkyrie/settings")
-local Collision = mod.load_module("physics/collision")
 local Motion = mod.load_module("physics/motion")
-local Contacts = mod.load_module("physics/contacts")
 local Surfaces = mod.load_module("physics/surfaces")
 local ExtensionConfig = require("scripts/foundation/managers/extension/extension_config")
 local Vehicle = {}
@@ -101,19 +99,7 @@ end
 Vehicle.can_spawn = function (v, vehicles, ignored_units)
 	local position, rotation = v.position:unbox(), Vehicle.rotation(v)
 	Vehicle.pose(v)
-	if not Collision.clear_players(v, position, rotation, ignored_units) or not Collision.clear_vehicles(v, position, rotation, vehicles) then
-		return false
-	end
-	for _, filter in ipairs({ "filter_player_mover", "filter_player_character_shooting_raycast" }) do
-		for _, actor in ipairs(Motion.overlap(v, position, rotation, filter)) do
-			local unit = Actor.unit(actor)
-			local relevant = filter == "filter_player_mover" or ScriptUnit.has_extension(unit, "health_system")
-			if relevant and not Collision.contains_unit(v, unit) and not ignored_units[unit] then
-				return false
-			end
-		end
-	end
-	return true
+	return Motion.spawn_clear(v, position, rotation, vehicles, ignored_units)
 end
 
 local function turn_step (error, velocity, speed, acceleration, dt)
@@ -126,9 +112,9 @@ local function turn_step (error, velocity, speed, acceleration, dt)
 	return delta, velocity
 end
 
-local function apply_rotation (v, yaw, pitch, bank, vehicles)
+local function apply_rotation (v, yaw, pitch, bank, vehicles, dt)
 	local rotation = Quaternion.from_yaw_pitch_roll(yaw, pitch, bank)
-	local position = Motion.rotation_position(v, Vehicle.rotation(v), rotation, vehicles)
+	local position = Motion.rotation_position(v, Vehicle.rotation(v), rotation, vehicles, dt)
 	if not position then
 		return false
 	end
@@ -152,20 +138,33 @@ local function rotate (v, controls, dt, vehicles)
 	local bank = -Settings.bank_angle * math.clamp(v.yaw_velocity / Settings.yaw_speed + lateral * 0.5, -1, 1)
 	bank = math.lerp(v.bank, bank, 1 - math.exp(-Settings.bank_response * dt))
 	local count = math.max(1, math.ceil(math.max(math.abs(delta), math.abs(pitch - v.pitch), math.abs(bank - v.bank)) / ROTATION_STEP))
-	local yaw, old_pitch, old_bank = v.yaw, v.pitch, v.bank
-	for index = 1, count do
-		local fraction = index / count
-		local target_yaw = yaw + delta * fraction
-		local target_pitch = math.lerp(old_pitch, pitch, fraction)
-		local target_bank = math.lerp(old_bank, bank, fraction)
+	local yaw_step, pitch_step, bank_step = delta / count, (pitch - v.pitch) / count, (bank - v.bank) / count
+	local slice_dt = dt / count
+	for _ = 1, count do
+		-- A blocked slice must not add its angle to the next slice's request.
+		local target_yaw = v.yaw + yaw_step
+		local target_pitch = math.clamp(v.pitch + pitch_step, Settings.min_pitch, Settings.max_pitch)
+		local target_bank = v.bank + bank_step
 		if not apply_rotation(v, target_yaw, target_pitch, target_bank, vehicles) then
-			if not apply_rotation(v, target_yaw, v.pitch, v.bank, vehicles) then
-				v.yaw_velocity = 0
+			if target_yaw ~= v.yaw then
+				apply_rotation(v, target_yaw, v.pitch, v.bank, vehicles)
 			end
-			if not apply_rotation(v, v.yaw, target_pitch, v.bank, vehicles) then
-				v.pitch_velocity = 0
+			if target_pitch ~= v.pitch then
+				apply_rotation(v, v.yaw, target_pitch, v.bank, vehicles)
 			end
-			apply_rotation(v, v.yaw, v.pitch, target_bank, vehicles)
+			if target_bank ~= v.bank then
+				apply_rotation(v, v.yaw, v.pitch, target_bank, vehicles)
+			end
+			-- Safe alternatives are settled; only the remaining pilot input may push.
+			local yaw_blocked, pitch_blocked = target_yaw ~= v.yaw, target_pitch ~= v.pitch
+			if (yaw_blocked or pitch_blocked) and not apply_rotation(v, target_yaw, target_pitch, v.bank, vehicles, slice_dt) then
+				if yaw_blocked then
+					v.yaw_velocity = 0
+				end
+				if pitch_blocked then
+					v.pitch_velocity = 0
+				end
+			end
 		end
 	end
 end
@@ -186,13 +185,12 @@ local function step (v, controls, dt, vehicles)
 	local_velocity.y = accelerate(local_velocity.y, throttle * forward_speed, Settings.acceleration, Settings.braking, dt)
 	local_velocity.z = accelerate(local_velocity.z, controls.axes.lift * Settings.lift_speed, Settings.lift_acceleration, Settings.lift_braking, dt)
 	local velocity = Quaternion.rotate(heading, local_velocity)
-	local origin = v.position:unbox()
+	local position = v.position:unbox()
 	local rotation = Vehicle.rotation(v)
-	local resistance = Contacts.resistance(v, origin + velocity * dt, rotation)
-	local destination = Motion.translate(v, origin + velocity * (dt * resistance), rotation, vehicles)
+	local destination, _, terminal, clear = Motion.translate(v, position + velocity * dt, rotation, vehicles, nil, dt)
 	-- Retain tangential velocity after contact; blocked velocity must not accumulate against a wall.
-	local actual_velocity = (destination - origin) / dt
-	velocity = actual_velocity / resistance
+	local actual_velocity = (destination - position) / dt
+	velocity = clear and velocity or terminal / dt
 	v.position:store(destination)
 	v.velocity:store(velocity)
 	v.speed = Vector3.length(actual_velocity)

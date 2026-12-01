@@ -1,12 +1,10 @@
 local mod = get_mod("Mechanization")
 local Settings = mod.load_module("vehicles/lionheart/settings")
 local View = mod.load_module("camera")
-local Collision = mod.load_module("physics/collision")
 local Terrain = mod.load_module("vehicles/lionheart/terrain")
 local Motion = mod.load_module("physics/motion")
 local GroundMotion = mod.load_module("physics/ground_motion")
 local GroundInertia = mod.load_module("physics/ground_inertia")
-local Contacts = mod.load_module("physics/contacts")
 local Exhaust = mod.load_module("vehicles/exhaust")
 local Vehicle = {}
 local TRACK_LINKS = 70
@@ -137,24 +135,6 @@ Vehicle.create = function (world, position, yaw)
 	}
 end
 
-local function hull_clear (v, position, yaw, normal, vehicles, ignored_units, filter)
-	filter = filter or "filter_player_mover"
-	local rotation = Terrain.rotation(yaw, normal)
-	if not Collision.clear_players(v, position, rotation, ignored_units)
-		or not Collision.clear_vehicles(v, position, rotation, vehicles)
-	then
-		return false
-	end
-	for _, actor in ipairs(Motion.overlap(v, position, rotation, filter)) do
-		local unit = Actor.unit(actor)
-		local relevant = filter == "filter_player_mover" or ScriptUnit.has_extension(unit, "health_system")
-		if relevant and unit ~= v.unit and not (ignored_units and ignored_units[unit]) and not Collision.contains_player(v, unit) then
-			return false
-		end
-	end
-	return true
-end
-
 Vehicle.bounds = function (v)
 	return v.hull_center:unbox(), v.hull_half_extents:unbox()
 end
@@ -164,15 +144,15 @@ Vehicle.can_spawn = function (v, vehicles, ignored_units)
 	if not point then
 		return false
 	end
-	local height = Terrain.height(v.world, point, Terrain.rotation(v.yaw, normal))
+	local rotation = Terrain.rotation(v.yaw, normal)
+	local height = Terrain.height(v.world, point, rotation)
 	if not height then
 		return false
 	end
 	point.z = height
 	v.position:store(point)
 	v.normal:store(normal)
-	return hull_clear(v, point, v.yaw, normal, vehicles, ignored_units)
-		and hull_clear(v, point, v.yaw, normal, vehicles, ignored_units, "filter_player_character_shooting_raycast")
+	return Motion.spawn_clear(v, point, rotation, vehicles, ignored_units)
 end
 
 local function project_support (v, position, rotation, vehicles, dt)
@@ -210,10 +190,7 @@ local function move (v, input, dt, vehicles)
 	end
 	local yaw = v.yaw + v.turn_velocity * dt
 	local forward = Quaternion.forward(Quaternion.from_yaw_pitch_roll(yaw, 0, 0))
-	local destination = origin + forward * v.drive_speed * dt
-	local resistance = Contacts.resistance(v, destination, Terrain.rotation(yaw, v.normal:unbox()))
-	destination = origin + (destination - origin) * resistance
-	yaw = v.yaw + v.turn_velocity * dt * resistance
+	local destination = origin + forward * (v.drive_speed * dt)
 	local old_normal = v.normal:unbox()
 	local point, normal = Terrain.support(v.world, destination, yaw)
 	if point then
@@ -225,11 +202,14 @@ local function move (v, input, dt, vehicles)
 	else
 		normal = old_normal
 	end
-	yaw, normal = GroundMotion.turn(v, yaw, normal, vehicles, Terrain.rotation)
+	yaw, normal = GroundMotion.turn(v, yaw, normal, vehicles, Terrain.rotation, nil, dt)
+	forward = Quaternion.forward(Quaternion.from_yaw_pitch_roll(yaw, 0, 0))
+	local requested = forward * (v.drive_speed * dt)
+	destination = origin + requested
 	local rotation = Terrain.rotation(yaw, normal)
 	local height = Terrain.height(v.world, destination, rotation)
 	destination.z = GroundInertia.height(v, height, dt)
-	local position = Motion.translate(v, destination, rotation, vehicles)
+	local position, terminal = GroundMotion.translate(v, destination, rotation, vehicles, requested, dt, target_speed)
 	if position.z > destination.z + GROUND_EPSILON and v.vertical_speed < 0 then
 		v.vertical_speed = 0
 	end
@@ -240,12 +220,10 @@ local function move (v, input, dt, vehicles)
 	v.turn = angle_delta(yaw, old_yaw) / dt
 	local horizontal = Vector3.flat(position - origin)
 	v.speed = Vector3.length(horizontal) / dt * (v.drive_speed < 0 and -1 or 1)
-	-- A wall cannot accumulate engine speed that reappears when the obstruction clears.
-	v.drive_speed = math.min(math.abs(v.drive_speed), math.abs(v.speed) / resistance) * (v.drive_speed < 0 and -1 or 1)
-	v.turn_velocity = math.min(math.abs(v.turn_velocity), math.abs(v.turn) / resistance) * (v.turn_velocity < 0 and -1 or 1)
+	v.turn_velocity = math.min(math.abs(v.turn_velocity), math.abs(v.turn)) * (v.turn_velocity < 0 and -1 or 1)
 	v.left_speed = v.speed + v.turn * Settings.track_half_width
 	v.right_speed = v.speed - v.turn * Settings.track_half_width
-	GroundInertia.record(v, origin, dt)
+	GroundInertia.record(v, origin, dt, terminal)
 end
 
 Vehicle.step = function (v, input, dt, vehicles)

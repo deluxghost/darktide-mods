@@ -1,0 +1,131 @@
+{
+  "packages": {
+    "barber_both": {
+      "package": "content/levels/ui/barber_character_mindwipe/barber_character_mindwipe",
+      "roots": {
+        "particles": [
+          "content/fx/particles/environment/smoke_cooling_ground_directional_thin"
+        ]
+      }
+    },
+    "camera_goliath": {
+      "package": "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+      "roots": {
+        "wwise_event": [
+          "wwise/events/world/play_tank_mission_engine_loop"
+        ]
+      }
+    },
+    "camera_lionheart": {
+      "package": "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+      "roots": {
+        "wwise_event": [
+          "wwise/events/world/play_tank_mission_engine_loop",
+          "wwise/events/world/play_tank_mission_turret_fire",
+          "wwise/events/world/play_tank_mission_turret_move_start",
+          "wwise/events/world/play_tank_mission_turret_move_stop"
+        ],
+        "unit": [
+          "content/environment/artsets/imperial/global/props/machinery/leman_russ_tank/leman_russ_tank_payload_operations"
+        ],
+        "particles": [
+          "content/fx/particles/environment/no_mans_land/tank_muzzle_flash"
+        ]
+      }
+    },
+    "vehicle_lens": {
+      "package": "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+      "roots": {
+        "material": [
+          "content/environment/artsets/imperial/materials/emissives/basic_il_white_01"
+        ]
+      }
+    },
+    "wolfquad": {
+      "package": "content/levels/expeditions/opportunities/wastes/op_48m_power_station_002/world",
+      "roots": {
+        "unit": [
+          "content/environment/artsets/imperial/global/props/machinery/genestealer_quadbike/genestealer_quadbike_01",
+          "content/environment/artsets/imperial/global/props/machinery/genestealer_quadbike/genestealer_tyre_01"
+        ]
+      }
+    },
+    "dozer": {
+      "package": "content/levels/horde/missions/mission_psykhanium",
+      "roots": {
+        "unit": [
+          "content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_01",
+          "content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_02",
+          "content/environment/artsets/imperial/global/props/details/cogskull_01/cogskull_01"
+        ]
+      },
+      "unit_dependencies": "materials"
+    },
+    "goliath_truck": {
+      "package": "content/levels/expeditions/opportunities/wastes/op_32m_aa_turrent_001/world",
+      "roots": {
+        "unit": [
+          "content/environment/artsets/imperial/global/props/machinery/goliath_truck/front_01",
+          "content/environment/artsets/imperial/global/props/machinery/goliath_truck/backside_01",
+          "content/environment/artsets/imperial/global/props/machinery/goliath_truck/door_01",
+          "content/environment/artsets/imperial/global/props/machinery/goliath_truck/wheel_01"
+        ]
+      }
+    }
+  },
+  "vehicles": {
+    "wolfquad": {
+      "filtered_packages": [
+        "wolfquad",
+        "vehicle_lens"
+      ]
+    },
+    "goliath": {
+      "filtered_packages": [
+        "goliath_truck",
+        "vehicle_lens",
+        "camera_goliath",
+        "barber_both"
+      ]
+    },
+    "lionheart": {
+      "filtered_packages": [
+        "camera_lionheart",
+        "barber_both"
+      ]
+    },
+    "valkyrie": {
+      "filtered_packages": []
+    },
+    "dozer": {
+      "filtered_packages": [
+        "dozer",
+        "barber_both",
+        "vehicle_lens",
+        "camera_goliath"
+      ],
+      "units": [
+        {
+          "kind": "tracked",
+          "recipe": "dozer/chassis.json",
+          "symbol": "mech_dozer",
+          "header": "dozer_recipe.h",
+          "lua": "recipe.lua"
+        },
+        {
+          "kind": "clamp_arm",
+          "recipe": "dozer/arm.json",
+          "symbol": "mech_dozer_arm",
+          "header": "dozer_arm_recipe.h",
+          "lua": "arm_recipe.lua"
+        }
+      ],
+      "materials": {
+        "recipe": "dozer/materials.json",
+        "symbol": "mech_dozer",
+        "header": "dozer_material_recipe.h",
+        "lua": "material_recipe.lua"
+      }
+    }
+  }
+}

@@ -182,6 +182,14 @@ local function current_input (occupant, time)
 	return input
 end
 
+-- Authoritative camera angles use the same accepted sample and expiry as driving.
+Occupants.view_angles = function (occupant, time)
+	local input = occupant.input
+	if input and input.seat == occupant.index and time - occupant.input_time <= INPUT_TIMEOUT then
+		return input.yaw, input.pitch
+	end
+end
+
 Occupants.action_owner = function (vehicle, action)
 	for index = #vehicle.type.seats, 1, -1 do
 		local occupant = vehicle.occupants[index]

@@ -4,6 +4,9 @@
 
 - Vehicle assets are now loaded asynchronously on demand and automatically unloaded after being unused
 - Reduced resource loading and memory usage
+- Added Galvanic Servohauler with a controllable grabber arm
+- Added vehicle headlights and illuminated lenses
+- Improved vehicle steering, wheel rolling and terrain handling
 
 ## 1.4.0
 

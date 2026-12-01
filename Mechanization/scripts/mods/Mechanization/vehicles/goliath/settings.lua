@@ -1,3 +1,5 @@
+local mod = get_mod("Mechanization")
+local Lighting = mod.load_module("vehicles/lighting")
 local root = "content/environment/artsets/imperial/global/props/machinery/goliath_truck/"
 
 local settings = {
@@ -5,6 +7,17 @@ local settings = {
 	rear = root .. "backside_01",
 	door = root .. "door_01",
 	tyre = root .. "wheel_01",
+	lighting = {
+		{
+			profile = Lighting.wide_main,
+			offsets = { { -1.729, 4.05, 2.49 }, { -1.427, 4.05, 2.49 }, { 1.427, 4.05, 2.49 }, { 1.729, 4.05, 2.49 } },
+		},
+		{
+			profile = { color = { 1, 0.84, 0.66 }, intensity = 180, range = 13, inner_angle = math.rad(15), outer_angle = math.rad(35), volumetric_intensity = 0.5 },
+			offsets = { { -1.339, 5.29, 1.53 }, { -1.01, 5.29, 1.53 }, { 1.01, 5.29, 1.53 }, { 1.339, 5.29, 1.53 } },
+		},
+		lens = { slot = "emissive", color = { 1, 0.84, 0.66 }, intensity = 100 },
+	},
 	exhausts = {
 		{ node = 1, offset = { -2.728, 0.265, 3.71 } },
 		{ node = 1, offset = { -2.57, 0.547, 3.71 } },

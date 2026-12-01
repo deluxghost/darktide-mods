@@ -7,6 +7,7 @@ local Wolfquad = {
 	name = "vehicle_wolfquad",
 	packages = {
 		Allowlists.wolfquad,
+		Allowlists.vehicle_lens,
 		"wwise/events/weapon/play_2h_chainsword",
 		"content/levels/ui/mission_intro/mission_intro",
 	},
@@ -30,9 +31,7 @@ local Wolfquad = {
 	contacts = {
 		damage = 250,
 		tick_interval = 0.4,
-		contact_margin = 0.08,
-		push_speed = 3,
-		speed_multiplier = { ordinary = 0.75, elite = 0.55, ogryn = 0.3, boss = 0.12 },
+		stagger_power = 120, -- Fixed native impact before armor.
 	},
 	seats = {
 		{

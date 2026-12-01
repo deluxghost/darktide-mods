@@ -40,9 +40,7 @@ local Valkyrie = {
 	contacts = {
 		damage = 2000,
 		tick_interval = 0.35,
-		contact_margin = 0.2,
-		push_speed = 10,
-		speed_multiplier = { ordinary = 1, elite = 0.95, ogryn = 0.85, boss = 0.55 },
+		stagger_power = 1200, -- Fixed native impact before armor.
 	},
 	seats = {
 		{ position = { 0, 6, 2.6 }, yaw = 0, visible = false, protected = true, movement = true, actions = { "laser", "rocket" } },

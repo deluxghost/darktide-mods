@@ -41,9 +41,7 @@ local Lionheart = {
 	contacts = {
 		damage = 2000,
 		tick_interval = 0.35,
-		contact_margin = 0.2,
-		push_speed = 8,
-		speed_multiplier = { ordinary = 1, elite = 0.85, ogryn = 0.65, boss = 0.25 },
+		stagger_power = 750, -- Fixed native impact before armor.
 	},
 	seats = {
 		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = true, actions = { "main", "front" } },

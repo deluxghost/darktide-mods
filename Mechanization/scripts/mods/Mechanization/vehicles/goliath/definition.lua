@@ -7,6 +7,7 @@ local Goliath = {
 	name = "vehicle_goliath",
 	packages = {
 		Allowlists.goliath_truck,
+		Allowlists.vehicle_lens,
 		Allowlists.camera_goliath,
 		"content/levels/ui/mission_intro/mission_intro",
 		Allowlists.barber_both,
@@ -29,11 +30,9 @@ local Goliath = {
 		vertical_fov = math.rad(65),
 	},
 	contacts = {
-		damage = 1000,
+		damage = 1800,
 		tick_interval = 0.4,
-		contact_margin = 0.15,
-		push_speed = 6,
-		speed_multiplier = { ordinary = 0.95, elite = 0.75, ogryn = 0.5, boss = 0.2 },
+		stagger_power = 650, -- Fixed native impact before armor.
 	},
 	seats = {
 		{

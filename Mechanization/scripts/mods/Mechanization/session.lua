@@ -376,7 +376,7 @@ Session.cleanup = function (dismount, immediate_release)
 	end
 	-- Defer package release past the current physics/scene-query frame whenever
 	-- vehicle units were just destroyed in this tick.
-	Resources.release_all(true, destroyed, immediate_release)
+	Resources.release_all(destroyed, immediate_release)
 end
 
 Session.stop = function (exit_game)
@@ -431,6 +431,27 @@ local function read_local_input (v, occupant)
 	}
 end
 
+local function send_local_input (v, occupant, input, transmit)
+	local edge_actions = v.type.edge_actions
+	if not edge_actions then
+		if transmit then
+			VehicleNetwork.send("input", "host", input)
+		end
+		return
+	end
+	local sent = occupant.sent_edge_actions or {}
+	for action in pairs(edge_actions) do
+		-- Deliver both transitions between periodic samples, so a short tap is not lost.
+		transmit = transmit or input.actions[action] ~= (sent[action] == true)
+	end
+	if transmit and VehicleNetwork.send("input", "host", input) then
+		for action in pairs(edge_actions) do
+			sent[action] = input.actions[action]
+		end
+		occupant.sent_edge_actions = sent
+	end
+end
+
 local function emit_event (v, event)
 	VehicleNetwork.send("event", "others", v.peer, event)
 end
@@ -463,8 +484,8 @@ local function update_local (dt, transmit)
 		local input = read_local_input(mine, occupant)
 		if VehicleNetwork.is_host() then
 			Session.receive_input(occupant.peer, input)
-		elseif transmit then
-			VehicleNetwork.send("input", "host", input)
+		else
+			send_local_input(mine, occupant, input, transmit)
 		end
 	elseif Boarding.vehicle and gesture == "hold" then
 		if VehicleNetwork.is_host() then
@@ -561,15 +582,16 @@ Session.update = function (dt)
 		if Session.vehicles[peer] then
 			if VehicleNetwork.is_host() then
 				v.input = Occupants.controls(v, Session.clock)
+				local step_dt = math.min(dt, 0.1)
+				v.ram_push_targets = nil
+				Contacts.begin(v, Session.clock, step_dt)
 				MovingGround.carry(v, Session.vehicles)
 				v.type.controller.pose(v)
 				MovingObstacles.update(v, Session.vehicles)
-				local origin = v.position:unbox()
-				local rotation = Unit.world_rotation(v.unit, 1)
-				v.type.controller.step(v, v.input, math.min(dt, 0.1), Session.vehicles)
+				v.type.controller.step(v, v.input, step_dt, Session.vehicles)
 				v.type.controller.pose(v)
 				MovingGround.capture(v)
-				Contacts.update(v, origin, rotation, Session.clock)
+				Contacts.update(v, Session.clock)
 				if v.type.update then
 					v.type.update(v, Session.clock, emit_event)
 				end

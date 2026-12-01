@@ -3,6 +3,7 @@ local Settings = mod.load_module("vehicles/wolfquad/settings")
 local Terrain = mod.load_module("physics/wheel_terrain")
 local WheelDrive = mod.load_module("physics/wheel_drive")
 local Chassis = mod.load_module("physics/wheel_chassis")
+local Lighting = mod.load_module("vehicles/lighting")
 local Vehicle = {}
 local ENGINE_IDLE_THROTTLE = 0.6
 local ENGINE_PITCH_MIN = 0.82506
@@ -63,6 +64,11 @@ Vehicle.create = function (world, position, yaw)
 	-- The prop's customization component normally creates static wheel children.
 	-- Create movable wheels explicitly without the level-prop flow or chunk culling.
 	local unit = World.spawn_unit_ex(world, Settings.unit, nil, position, Quaternion.identity(), false)
+	-- LOD object 1 drops the lenses; object 2 drops their physical grilles.
+	-- Pin only these body groups, leaving the separate tyre units alone.
+	for index = 1, math.min(Unit.num_lod_objects(unit), 2) do
+		LODObject.set_static_select(Unit.lod_object(unit, index), 0)
+	end
 	local facing = Quaternion.from_yaw_pitch_roll(math.pi, 0, 0)
 	local actors = Chassis.capture_actors(unit, position, facing)
 	for node = 2, Unit.num_scene_graph_items(unit) do
@@ -85,7 +91,7 @@ Vehicle.create = function (world, position, yaw)
 		end
 	end
 	local wwise = Managers.world:wwise_world(world)
-	return {
+	local vehicle = {
 		unit = unit,
 		wwise = wwise,
 		engine_blend = 0,
@@ -109,7 +115,11 @@ Vehicle.create = function (world, position, yaw)
 		wheels = wheels,
 		actors = actors,
 		throttle = 0,
+		beams = {},
 	}
+	Lighting.try_configure_lens(unit, Settings.lighting.lens)
+	Lighting.create_groups(world, unit, Settings.lighting, vehicle.beams)
+	return vehicle
 end
 
 Vehicle.can_spawn = Chassis.can_spawn
@@ -129,7 +139,7 @@ Vehicle.pose = function (v)
 	for index, wheel in ipairs(v.wheels) do
 		local settings = Settings.wheels[index]
 		local offset = Vector3(unpack(settings.position)) + Vector3.up() * wheel.compression
-		local steering = settings.front and v.steering or 0
+		local steering = wheel.steering or 0
 		local turn = Quaternion.from_yaw_pitch_roll(steering, 0, 0)
 		local roll = Quaternion.axis_angle(Vector3.right(), wheel.phase)
 		local facing = Quaternion.from_yaw_pitch_roll(settings.side > 0 and math.pi or 0, 0, 0)
@@ -145,6 +155,7 @@ Vehicle.pose = function (v)
 end
 
 Vehicle.destroy = function (v)
+	Lighting.destroy_groups(v.world, v.beams or {})
 	for _, layer in pairs(v.engine) do
 		WwiseWorld.stop_event(v.wwise, layer.event)
 		WwiseWorld.destroy_manual_source(v.wwise, layer.source)

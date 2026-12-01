@@ -13,9 +13,9 @@ WheelTerrain.rotation = function (yaw, normal)
 	return Quaternion.look(forward, normal)
 end
 
-local function wheel_contact (vehicle, position, rotation, wheel)
+local function wheel_contact (vehicle, position, rotation, wheel, steering)
 	local settings = vehicle.type.settings
-	local turn = Quaternion.from_yaw_pitch_roll(wheel.front and vehicle.steering or 0, 0, 0)
+	local turn = Quaternion.from_yaw_pitch_roll(steering, 0, 0)
 	local orientation = Quaternion.multiply(rotation, turn)
 	local center = position + Quaternion.rotate(rotation, Vector3(unpack(wheel.position)))
 	local lift = settings.max_step_height + settings.suspension_travel + settings.wheel_radius
@@ -51,7 +51,7 @@ WheelTerrain.contacts = function (vehicle, position, rotation)
 	local heights, normals, count = {}, Vector3.zero(), 0
 	local highest, actor = -math.huge, nil
 	for index, wheel in ipairs(vehicle.type.settings.wheels) do
-		local height, normal, contact = wheel_contact(vehicle, position, rotation, wheel)
+		local height, normal, contact = wheel_contact(vehicle, position, rotation, wheel, vehicle.wheels[index].steering or 0)
 		heights[index] = height
 		if height then
 			normals, count = normals + normal, count + 1

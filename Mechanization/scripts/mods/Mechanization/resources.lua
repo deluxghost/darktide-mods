@@ -10,6 +10,7 @@ local persistent = mod:persistent_table("resources")
 persistent.frame = persistent.frame or 0
 persistent.deferred = persistent.deferred or {}
 persistent.private_draining = persistent.private_draining or {}
+persistent.derived_draining = persistent.derived_draining or {}
 local released_this_frame = false
 
 local function notify (event, type_id)
@@ -141,13 +142,7 @@ local function enqueue_private_release (leases, defer)
 	end
 end
 
-local function unload_entry (type_id, silent, defer)
-	local entry = entries[type_id]
-	if not entry then
-		return
-	end
-	local was_ready = entry.state == "ready"
-	entries[type_id] = nil
+local function release_entry_packages (entry, defer)
 	if #entry.private_leases > 0 then
 		enqueue_private_release(entry.private_leases, defer)
 	end
@@ -161,8 +156,59 @@ local function unload_entry (type_id, silent, defer)
 			end
 		end
 	end
-	if was_ready and not silent then
-		notify("unloaded", type_id)
+end
+
+local function unload_entry (type_id, silent, defer)
+	local entry = entries[type_id]
+	if not entry then return end
+	local was_ready = entry.state == "ready"
+	entries[type_id] = nil
+	if entry.derived then
+		-- Persist dependency leases until the derived unit and loader callbacks finish.
+		entry.defer_frame = defer and persistent.frame or -1
+		persistent.derived_draining[#persistent.derived_draining + 1] = entry
+	else
+		release_entry_packages(entry, defer)
+	end
+	if was_ready and not silent then notify("unloaded", type_id) end
+end
+
+local function step_derived_drain (entry, immediate)
+	if entry.derived_started then
+		local done, err = Native.unit_release(immediate)
+		if not done then return false, err end
+		entry.derived_started = nil
+	end
+	-- Block the next Dozer generation until all dependency leases drain.
+	for i = #entry.private_leases, 1, -1 do
+		local lease = entry.private_leases[i]
+		if immediate then
+			finish_private_unload_sync(lease)
+		else
+			local _, did_release = step_single_private_drain(lease)
+			if did_release then released_this_frame = true end
+		end
+		if not lease.handle and not lease.ticket then
+			table.remove(entry.private_leases, i)
+		end
+	end
+	local ids_done, did_release = release_managed_ids(entry.ids)
+	if did_release then released_this_frame = true end
+	return ids_done and #entry.private_leases == 0
+end
+
+local function step_derived_draining (immediate)
+	for i = #persistent.derived_draining, 1, -1 do
+		local entry = persistent.derived_draining[i]
+		if immediate or persistent.frame > entry.defer_frame then
+			local ok, done, err = pcall(step_derived_drain, entry, immediate)
+			if ok and done then
+				table.remove(persistent.derived_draining, i)
+			elseif (not ok or err or immediate) and not entry.release_error then
+				entry.release_error = true
+				mod:error("Dozer resource drain delayed: %s", tostring((ok and err) or (not ok and done) or "dependency release incomplete"))
+			end
+		end
 	end
 end
 
@@ -171,12 +217,31 @@ local function check_entry_ready (type_id, entry)
 		return
 	end
 	if entry.remaining == 0 then
+		if entry.derived then
+			if #persistent.derived_draining > 0 then return end
+			if not entry.derived_started then
+				local ok, err = Native.unit_begin()
+				if not ok then
+					mod:error("Dozer resource preparation failed: %s", tostring(err))
+					unload_entry(type_id, true, false)
+					return
+				end
+				entry.derived_started = true
+			end
+			local ready, err = Native.unit_poll()
+			if ready == nil then
+				mod:error("Dozer resource loading failed: %s", tostring(err))
+				unload_entry(type_id, true, false)
+				return
+			end
+			if not ready then return end
+		end
 		entry.state = "ready"
 		notify("ready", type_id)
 	end
 end
 
-local function start_private_lease (package_spec)
+local function start_private_lease (package_spec, derived_entry)
 	local handle = Application.resource_package(package_spec.name)
 	local ok_attach, ticket_or_err, attach_error = pcall(
 		Native.filter_attach,
@@ -203,8 +268,12 @@ local function start_private_lease (package_spec)
 		-- Never release immediately: load may have queued native work before raising.
 		-- Drain through the standard unload -> flush -> detach -> release pipeline.
 		lease.state = "pending_unload"
-		persistent.private_draining[#persistent.private_draining + 1] = lease
-		pcall(begin_private_unload, lease)
+		if derived_entry then
+			derived_entry.private_leases[#derived_entry.private_leases + 1] = lease
+		else
+			persistent.private_draining[#persistent.private_draining + 1] = lease
+			pcall(begin_private_unload, lease)
+		end
 		error(load_err)
 	end
 	return lease
@@ -259,6 +328,9 @@ end
 
 Resources.install = function (handlers)
 	callbacks = handlers or {}
+	-- Install before the stock prop loads. Native hooks and captured bytes survive Lua reloads.
+	local ok, err = Native.unit_initialize()
+	if not ok then mod:error("Dozer source capture unavailable: %s", tostring(err)) end
 end
 
 Resources.is_ready = function (type_id)
@@ -276,30 +348,18 @@ Resources.ready_types = function ()
 	return ready
 end
 
-Resources.request = function (type_id)
-	local vehicle_type = assert(Registry.by_id[type_id], "Unknown vehicle type: " .. tostring(type_id))
-	local existing = entries[type_id]
-	if existing then
-		existing.idle_since = nil
-		return existing.state == "ready"
-	end
-	local packages = vehicle_type.packages or {}
-	local entry = {
-		state = "loading",
-		ids = {},
-		private_leases = {},
-		remaining = #packages,
-	}
-	entries[type_id] = entry
+local function start_entry_load (type_id, entry)
+	local packages = Registry.by_id[type_id].packages or {}
+	entry.state = "loading"
+	entry.remaining = #packages
 	if #packages == 0 then
-		entry.state = "ready"
-		notify("ready", type_id)
-		return true
+		check_entry_ready(type_id, entry)
+		return entry.state == "ready"
 	end
 	local ok, err = pcall(function ()
 		for _, package_spec in ipairs(packages) do
 			if type(package_spec) == "table" then
-				local lease = start_private_lease(package_spec)
+				local lease = start_private_lease(package_spec, entry.derived and entry or nil)
 				entry.private_leases[#entry.private_leases + 1] = lease
 			else
 				local id = Managers.package:load(package_spec, REFERENCE_NAME, function ()
@@ -320,6 +380,26 @@ Resources.request = function (type_id)
 	return false
 end
 
+Resources.request = function (type_id)
+	local vehicle_type = assert(Registry.by_id[type_id], "Unknown vehicle type: " .. tostring(type_id))
+	local existing = entries[type_id]
+	if existing then
+		existing.idle_since = nil
+		return existing.state == "ready"
+	end
+	local entry = {
+		state = "waiting",
+		ids = {},
+		private_leases = {},
+		derived = vehicle_type.derived ~= nil,
+	}
+	entries[type_id] = entry
+	if entry.derived and #persistent.derived_draining > 0 then
+		return false
+	end
+	return start_entry_load(type_id, entry)
+end
+
 Resources.tick = function ()
 	persistent.frame = persistent.frame + 1
 	released_this_frame = false
@@ -335,8 +415,31 @@ Resources.tick = function ()
 			released_this_frame = true
 		end
 	end
+	step_derived_draining(false)
 	step_private_draining(persistent.private_draining)
+	if #persistent.derived_draining == 0 then
+		for type_id, entry in pairs(entries) do
+			if entry.state == "waiting" then
+				local ok, err = pcall(start_entry_load, type_id, entry)
+				if not ok then
+					unload_entry(type_id, true, false)
+					mod:error("Dozer dependency loading failed: %s", tostring(err))
+				end
+				break
+			end
+		end
+	end
 	poll_private_leases()
+	local prepared_types = {}
+	for type_id, entry in pairs(entries) do
+		if entry.derived and entry.state == "loading" and entry.remaining == 0 then
+			prepared_types[#prepared_types + 1] = type_id
+		end
+	end
+	for _, type_id in ipairs(prepared_types) do
+		local entry = entries[type_id]
+		if entry then check_entry_ready(type_id, entry) end
+	end
 end
 
 Resources.update = function (clock, active_types)
@@ -354,7 +457,7 @@ Resources.update = function (clock, active_types)
 				-- Spread package unloads across frames to avoid stacking release work.
 				return
 			end
-		elseif entry.state == "loading" then
+		elseif entry.state == "loading" or entry.state == "waiting" then
 			if not entry.idle_since then
 				entry.idle_since = clock
 			elseif clock - entry.idle_since >= GRACE_PERIOD then
@@ -365,31 +468,33 @@ Resources.update = function (clock, active_types)
 	end
 end
 
-Resources.release_all = function (silent, defer_ready, immediate)
+Resources.release_all = function (defer_ready, immediate)
 	local pending_types = {}
 	for type_id in pairs(entries) do
 		pending_types[#pending_types + 1] = type_id
 	end
 	if immediate then
-		local notify_unloaded = {}
 		local managed_batches = {}
 		for _, type_id in ipairs(pending_types) do
 			local entry = entries[type_id]
 			if entry then
 				entries[type_id] = nil
-				if entry.state == "ready" and not silent then
-					notify_unloaded[#notify_unloaded + 1] = type_id
-				end
-				if #entry.private_leases > 0 then
-					for _, lease in ipairs(entry.private_leases) do
-						persistent.private_draining[#persistent.private_draining + 1] = lease
+				if entry.derived then
+					entry.defer_frame = -1
+					persistent.derived_draining[#persistent.derived_draining + 1] = entry
+				else
+					if #entry.private_leases > 0 then
+						for _, lease in ipairs(entry.private_leases) do
+							persistent.private_draining[#persistent.private_draining + 1] = lease
+						end
 					end
-				end
-				if #entry.ids > 0 then
-					managed_batches[#managed_batches + 1] = entry.ids
+					if #entry.ids > 0 then
+						managed_batches[#managed_batches + 1] = entry.ids
+					end
 				end
 			end
 		end
+		step_derived_draining(true)
 		for i = #persistent.deferred, 1, -1 do
 			local batch = persistent.deferred[i]
 			local done = release_managed_ids(batch.ids)
@@ -409,16 +514,13 @@ Resources.release_all = function (silent, defer_ready, immediate)
 				table.remove(persistent.private_draining, i)
 			end
 		end
-		for _, type_id in ipairs(notify_unloaded) do
-			notify("unloaded", type_id)
-		end
 		return
 	end
 	for _, type_id in ipairs(pending_types) do
 		local entry = entries[type_id]
 		if entry then
 			local defer = defer_ready and entry.state == "ready"
-			unload_entry(type_id, silent, defer)
+			unload_entry(type_id, true, defer)
 		end
 	end
 end

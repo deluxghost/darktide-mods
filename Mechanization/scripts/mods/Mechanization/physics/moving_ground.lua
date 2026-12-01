@@ -38,9 +38,12 @@ MovingGround.carry = function (vehicle, vehicles)
 	local delta = Quaternion.multiply(Matrix4x4.rotation(current), Quaternion.inverse(Matrix4x4.rotation(previous)))
 	local position = Motion.translate(vehicle, destination, rotation, vehicles)
 	vehicle.position:store(position)
-	vehicle.yaw = vehicle.yaw + Quaternion.yaw(delta)
-	vehicle.normal:store(Quaternion.rotate(delta, vehicle.normal:unbox()))
-	vehicle.horizontal_velocity:store(Quaternion.rotate(delta, vehicle.horizontal_velocity:unbox()))
+	local carried_rotation = Quaternion.multiply(delta, rotation)
+	if Motion.rotation_clear(vehicle, rotation, carried_rotation, vehicles, position, position) then
+		vehicle.yaw = vehicle.yaw + Quaternion.yaw(delta)
+		vehicle.normal:store(Quaternion.rotate(delta, vehicle.normal:unbox()))
+		vehicle.horizontal_velocity:store(Quaternion.rotate(delta, vehicle.horizontal_velocity:unbox()))
+	end
 	support.pose:store(current)
 end
 

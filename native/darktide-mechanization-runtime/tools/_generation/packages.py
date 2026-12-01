@@ -1,21 +1,9 @@
-#!/usr/bin/env python3
-"""Generate Mechanization/scripts/mods/Mechanization/runtime/package_allowlists.lua.
-
-Extracts only the target level manifests and root vehicle resources from the local
-Darktide bundle directory via limn, computes the minimal dependency closure for each
-filtered package entry, and writes package_allowlists.lua with readable comments.
-
-Usage:
-    python generate_allowlists.py --bundles "<path-to-Darktide>/bundle"
-    python generate_allowlists.py --bundles "<path-to-Darktide>/bundle" --limn "<path-to-limn>"
-"""
+"""Resolve filtered package dependencies for the shared generator."""
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter, defaultdict
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -23,83 +11,6 @@ import struct
 import subprocess
 import tempfile
 import uuid
-
-SCRIPT_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SCRIPT_DIR.parents[2]
-DEFAULT_OUTPUT = (
-    REPO_ROOT
-    / "Mechanization"
-    / "scripts"
-    / "mods"
-    / "Mechanization"
-    / "runtime"
-    / "package_allowlists.lua"
-)
-
-MACHINERY = "content/environment/artsets/imperial/global/props/machinery/"
-PARTICLES = "content/fx/particles/environment/"
-AUDIO = "wwise/events/world/"
-
-BARBER = "content/levels/ui/barber_character_mindwipe/barber_character_mindwipe"
-CAMERA = "content/levels/cinematics/c_cams/c_cam_no_mans_land/world"
-WOLF = "content/levels/expeditions/opportunities/wastes/op_48m_power_station_002/world"
-GOLIATH = "content/levels/expeditions/opportunities/wastes/op_32m_aa_turrent_001/world"
-ENGINE = AUDIO + "play_tank_mission_engine_loop"
-
-# Filtered package specifications: key -> (package_name, {resource_type: [paths...]})
-CASES: dict[str, tuple[str, dict[str, list[str]]]] = {
-    "barber_both": (
-        BARBER,
-        {
-            "particles": [
-                PARTICLES + "smoke_cooling_ground_directional_thin",
-            ],
-        },
-    ),
-    "camera_goliath": (
-        CAMERA,
-        {
-            "wwise_event": [ENGINE],
-        },
-    ),
-    "camera_lionheart": (
-        CAMERA,
-        {
-            "wwise_event": [
-                ENGINE,
-                AUDIO + "play_tank_mission_turret_fire",
-                AUDIO + "play_tank_mission_turret_move_start",
-                AUDIO + "play_tank_mission_turret_move_stop",
-            ],
-            "unit": [
-                MACHINERY + "leman_russ_tank/leman_russ_tank_payload_operations",
-            ],
-            "particles": [
-                PARTICLES + "no_mans_land/tank_muzzle_flash",
-            ],
-        },
-    ),
-    "wolfquad": (
-        WOLF,
-        {
-            "unit": [
-                MACHINERY + "genestealer_quadbike/genestealer_quadbike_01",
-                MACHINERY + "genestealer_quadbike/genestealer_tyre_01",
-            ],
-        },
-    ),
-    "goliath_truck": (
-        GOLIATH,
-        {
-            "unit": [
-                MACHINERY + "goliath_truck/front_01",
-                MACHINERY + "goliath_truck/backside_01",
-                MACHINERY + "goliath_truck/door_01",
-                MACHINERY + "goliath_truck/wheel_01",
-            ],
-        },
-    ),
-}
 
 TERMINALS = {"texture", "bones", "ies", "wwise_stream"}
 PAYLOAD_TYPES = {
@@ -113,6 +24,23 @@ PAYLOAD_TYPES = {
     "wwise_bank",
 }
 RESOURCE_PATH = re.compile(rb"(?:content|wwise)/[A-Za-z0-9_./-]+")
+# limn emits a stray opening brace and omits the closing brace for unrecognized
+# resource types in some converted package manifests. Match only that record.
+BROKEN_PACKAGE_ROW = re.compile(
+    r'(\{"name_hash":"[0-9a-f]{16}"(?:,"name":"(?:[^"\\]|\\.)*")?),'
+    r'\{"ext_hash":"([0-9a-f]{16})",(?=,\{"name_hash"|\])'
+)
+
+
+def package_rows(manifest_path: Path) -> list[dict[str, str]]:
+    text = manifest_path.read_text(encoding="utf-8")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        repaired, count = BROKEN_PACKAGE_ROW.subn(r'\1,"ext_hash":"\2"}', text)
+        if not count:
+            raise
+        return json.loads(repaired)
 
 
 def stingray_hash64(text: str) -> int:
@@ -296,6 +224,7 @@ def compute_case_closure(
     package_set: set[tuple[str, str]],
     by_hash: dict[int, list[tuple[str, str]]],
     names: dict[tuple[str, str], str | None],
+    material_only_units: set[str],
 ) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     checked: set[tuple[str, str]] = set()
     missing_payloads: set[tuple[str, str]] = set()
@@ -319,6 +248,13 @@ def compute_case_closure(
         deps: set[tuple[str, str]] = set()
         if kind == "material":
             deps.update(material_refs(raw))
+        elif kind == "unit" and digest in material_only_units:
+            # Rigid units with explicit children need only their material references.
+            data = raw_payload(raw, key)
+            deps.update(
+                dep for dep in package_set
+                if dep[0] == "material" and struct.pack("<Q", int(dep[1], 16)) in data
+            )
         else:
             data = raw_payload(raw, key)
             outside_types = (
@@ -363,8 +299,7 @@ def render_lua(
     names: dict[tuple[str, str], str | None],
 ) -> str:
     lines: list[str] = [
-        "-- Auto-generated minimal-dependency allowlists for Mechanization filtered packages.",
-        "-- Regenerate with: python native/darktide-mechanization-runtime/tools/generate_allowlists.py",
+        "-- Generated by generate.py; do not edit.",
         "return {",
     ]
     for case_key, (package_name, root_spec, entries, original_count) in cases_out.items():
@@ -392,33 +327,19 @@ def render_lua(
     return "\n".join(lines)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--bundles",
-        type=Path,
-        required=True,
-        help="Path to the Darktide bundle directory",
-    )
-    parser.add_argument("--limn", type=Path, default=None)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--work-dir", type=Path, default=None)
-    args = parser.parse_args()
-
-    bundles = args.bundles.resolve()
+def render(specifications: dict, bundles: Path, limn: Path | None) -> bytes:
     if not bundles.is_dir():
         raise FileNotFoundError(f"Darktide bundle directory not found: {bundles}")
-    limn = resolve_limn(args.limn)
-
-    if args.work_dir is not None:
-        base_tmp = args.work_dir.resolve()
-        base_tmp.mkdir(parents=True, exist_ok=True)
-    else:
-        base_tmp = Path(tempfile.gettempdir())
-    cache = base_tmp / f"mech-allowlists-{uuid.uuid4().hex[:8]}"
+    limn = resolve_limn(limn)
+    cases = {key: (spec["package"], spec["roots"]) for key, spec in specifications.items()}
+    material_only = {
+        key: {hhex(path) for path in spec["roots"].get("unit", ())}
+        if spec.get("unit_dependencies") == "materials" else set()
+        for key, spec in specifications.items()
+    }
+    cache = Path(tempfile.gettempdir()) / f"mech-assets-{uuid.uuid4().hex}"
     cache.mkdir(parents=True, exist_ok=False)
     try:
-        # 1. Dump bundle inventory hashes.
         subprocess.run(
             [str(limn), "-i", str(bundles), "--dump-hashes"],
             cwd=cache,
@@ -435,8 +356,7 @@ def main() -> None:
         for key in sorted(inventory):
             by_hash[int(key[1], 16)].append(key)
 
-        # 2. Extract target level package manifests.
-        unique_packages = sorted({pkg for pkg, _ in CASES.values()})
+        unique_packages = sorted({pkg for pkg, _ in cases.values()})
         pkg_digests = {hhex(pkg): pkg for pkg in unique_packages}
         run_limn_extract(limn, bundles, cache / "packages", set(pkg_digests), {"package"}, False)
 
@@ -445,15 +365,22 @@ def main() -> None:
         names: dict[tuple[str, str], str | None] = {}
         for digest, pkg in pkg_digests.items():
             manifest_path = cache / "packages" / f"{digest}.package.json"
-            rows = json.loads(manifest_path.read_text(encoding="utf-8"))
+            rows = package_rows(manifest_path)
             manifest_counts[pkg] = len(rows)
-            manifests[pkg] = {(r["ext"], r["name_hash"]) for r in rows}
-            for r in rows:
-                if r.get("name"):
-                    names[(r["ext"], r["name_hash"])] = r["name"]
+            manifests[pkg] = set()
+            for row in rows:
+                kind = row.get("ext")
+                if kind is None:
+                    kind = known_types.get(int(row["ext_hash"], 16))
+                    if kind is None:
+                        continue
+                key = (kind, row["name_hash"])
+                manifests[pkg].add(key)
+                if row.get("name"):
+                    names[key] = row["name"]
 
         roots_by_case: dict[str, list[tuple[str, str]]] = {}
-        for case_key, (_, root_spec) in CASES.items():
+        for case_key, (_, root_spec) in cases.items():
             case_roots: list[tuple[str, str]] = []
             for kind, paths in root_spec.items():
                 for path in paths:
@@ -462,15 +389,14 @@ def main() -> None:
                     names[(kind, digest)] = path
             roots_by_case[case_key] = case_roots
 
-        # 3. Iteratively extract needed payloads and compute transitive closures.
         attempted: set[tuple[str, str]] = set()
         closures: dict[str, set[tuple[str, str]]] = {}
         unresolved_by_case: dict[str, set[tuple[str, str]]] = {}
         while True:
             all_missing: set[tuple[str, str]] = set()
-            for case_key, (pkg, _) in CASES.items():
+            for case_key, (pkg, _) in cases.items():
                 closure, missing = compute_case_closure(
-                    cache, roots_by_case[case_key], manifests[pkg], by_hash, names
+                    cache, roots_by_case[case_key], manifests[pkg], by_hash, names, material_only[case_key]
                 )
                 closures[case_key] = closure
                 unresolved_by_case[case_key] = missing
@@ -493,9 +419,8 @@ def main() -> None:
                     True,
                 )
 
-        # 4. Intersect with each package's manifest and sort deterministically.
         cases_out: dict[str, tuple[str, dict[str, list[str]], list[tuple[str, str]], int]] = {}
-        for case_key, (pkg, root_spec) in CASES.items():
+        for case_key, (pkg, root_spec) in cases.items():
             pkg_set = manifests[pkg]
             missing_roots = set(roots_by_case[case_key]) - pkg_set
             if missing_roots:
@@ -512,12 +437,6 @@ def main() -> None:
             cases_out[case_key] = (pkg, root_spec, in_manifest, manifest_counts[pkg])
             print(f"{case_key}: {manifest_counts[pkg]} -> {len(in_manifest)}")
 
-        output_text = render_lua(cases_out, names)
-        args.output.write_text(output_text, encoding="utf-8")
-        print(f"Wrote {args.output}")
+        return render_lua(cases_out, names).encode("utf-8")
     finally:
         shutil.rmtree(cache, ignore_errors=True)
-
-
-if __name__ == "__main__":
-    main()

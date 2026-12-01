@@ -5,6 +5,7 @@ local types = {
 	mod.load_module("vehicles/valkyrie/definition"),
 	mod.load_module("vehicles/wolfquad/definition"),
 	mod.load_module("vehicles/goliath/definition"),
+	mod.load_module("vehicles/dozer/definition"),
 }
 
 local by_id = {}

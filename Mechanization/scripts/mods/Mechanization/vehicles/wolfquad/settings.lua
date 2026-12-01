@@ -1,6 +1,15 @@
 local settings = {
 	unit = "content/environment/artsets/imperial/global/props/machinery/genestealer_quadbike/genestealer_quadbike_01",
 	tyre = "content/environment/artsets/imperial/global/props/machinery/genestealer_quadbike/genestealer_tyre_01",
+	lighting = {
+		{
+			profile = { color = { 0.34, 1, 0.87 }, intensity = 160, range = 14, inner_angle = math.rad(12), outer_angle = math.rad(30), volumetric_intensity = 0.4 },
+			offsets = { { -0.183, 1.28, 0.779 }, { 0, 1.28, 0.779 }, { 0.183, 1.28, 0.779 } },
+		},
+		-- ASCII alias for the stock slot IdString32 192f6965; no recovered spelling.
+		-- The emissive shader caps each output channel; keep the lens below that range.
+		lens = { slot = "sdkZjNDC", color = { 0.34, 1, 0.87 }, intensity = 2, emissive_multiplier = 1 },
+	},
 	forward_speed = 12,
 	reverse_speed = 4,
 	acceleration = 5,

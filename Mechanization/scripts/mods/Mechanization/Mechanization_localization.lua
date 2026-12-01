@@ -83,6 +83,10 @@ return {
 		en = "Rocket base damage",
 		["zh-cn"] = "火箭弹基础伤害",
 	},
+	clamp_damage = {
+		en = "Mechanical arm base damage",
+		["zh-cn"] = "机械臂基础伤害",
+	},
 	creation_disabled = {
 		en = "Vehicles are not enabled on this server.",
 		["zh-cn"] = "当前服务器未启用载具。",
@@ -102,6 +106,10 @@ return {
 	vehicle_goliath = {
 		en = "Goliath Truck",
 		["zh-cn"] = "歌利亚卡车",
+	},
+	vehicle_dozer = {
+		en = "Galvanic Servohauler",
+		["zh-cn"] = "电能伺服牵引车",
 	},
 	hud_laser = {
 		en = "LASER",
@@ -162,6 +170,18 @@ return {
 	hud_front = {
 		en = "FRONT",
 		["zh-cn"] = "前炮",
+	},
+	hud_clamp = {
+		en = "CLAMP ARM",
+		["zh-cn"] = "机械臂",
+	},
+	hud_clamp_recovery = {
+		en = "RECOVERING %.1fs",
+		["zh-cn"] = "重新就绪 %.1f 秒",
+	},
+	hud_clamp_unavailable = {
+		en = "UNAVAILABLE",
+		["zh-cn"] = "不可用",
 	},
 	hud_ready = {
 		en = "READY",

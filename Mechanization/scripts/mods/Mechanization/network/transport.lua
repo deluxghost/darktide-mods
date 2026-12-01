@@ -1,5 +1,7 @@
 local mod = get_mod("Mechanization")
-local COMPAT_TAG = "Mechanization 1.4.0"
+local version = mod:get_metadata("version")
+assert(type(version) == "string" and version ~= "", "Missing Mechanization metadata version")
+local COMPAT_TAG = string.format("%s %s", mod:get_name(), version)
 local VehicleNetwork = {
 	host_enabled = false,
 }

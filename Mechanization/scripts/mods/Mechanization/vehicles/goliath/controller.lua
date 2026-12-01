@@ -4,6 +4,7 @@ local Terrain = mod.load_module("physics/wheel_terrain")
 local WheelDrive = mod.load_module("physics/wheel_drive")
 local Chassis = mod.load_module("physics/wheel_chassis")
 local Exhaust = mod.load_module("vehicles/exhaust")
+local Lighting = mod.load_module("vehicles/lighting")
 local Vehicle = {}
 local ENGINE_EVENT = "wwise/events/world/play_tank_mission_engine_loop"
 local ENGINE_VOLUME = 1
@@ -85,7 +86,7 @@ Vehicle.create = function (world, position, yaw)
 	local source = WwiseWorld.make_manual_source(wwise, root, 1)
 	WwiseWorld.set_source_parameter(wwise, source, "payload_speed", 0)
 	WwiseWorld.set_dry_environment_for_source(wwise, source, ENGINE_VOLUME)
-	return {
+	local vehicle = {
 		unit = root,
 		parts = parts,
 		models = models,
@@ -108,7 +109,11 @@ Vehicle.create = function (world, position, yaw)
 		wwise = wwise,
 		source = source,
 		engine = WwiseWorld.trigger_resource_event(wwise, ENGINE_EVENT, source),
+		beams = {},
 	}
+	Lighting.try_configure_lens(root, Settings.lighting.lens)
+	Lighting.create_groups(world, root, Settings.lighting, vehicle.beams)
+	return vehicle
 end
 
 Vehicle.animate = function (v, dt)
@@ -132,7 +137,7 @@ Vehicle.pose = function (v)
 	end
 	for index, wheel in ipairs(v.wheels) do
 		local offset = wheel.position:unbox() + Vector3.up() * wheel.compression
-		local steering = Settings.wheels[index].front and v.steering or 0
+		local steering = wheel.steering or 0
 		local turn = Quaternion.from_yaw_pitch_roll(steering, 0, 0)
 		local roll = Quaternion.axis_angle(Vector3.right(), wheel.phase)
 		local rotation = Quaternion.multiply(Quaternion.multiply(body, turn), Quaternion.multiply(roll, wheel.rotation:unbox()))
@@ -145,6 +150,7 @@ Vehicle.pose = function (v)
 end
 
 Vehicle.destroy = function (v)
+	Lighting.destroy_groups(v.world, v.beams or {})
 	Exhaust.destroy(v.exhausts)
 	WwiseWorld.stop_event(v.wwise, v.engine)
 	WwiseWorld.destroy_manual_source(v.wwise, v.source)

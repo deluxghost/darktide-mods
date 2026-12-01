@@ -2,6 +2,12 @@ local mod = get_mod("Mechanization")
 local Collision = mod.load_module("physics/collision")
 local View = {}
 
+local function character (unit)
+	local data = ScriptUnit.has_extension(unit, "unit_data_system")
+	local breed = data and data:breed()
+	return breed and (breed.breed_type == "player" or breed.breed_type == "minion" or breed.breed_type == "companion")
+end
+
 View.pose = function (v, yaw, pitch)
 	local settings = v.type.camera
 	local rotation = Quaternion.from_yaw_pitch_roll(yaw, math.clamp(pitch, settings.min_pitch, settings.max_pitch), 0)
@@ -18,7 +24,8 @@ View.pose = function (v, yaw, pitch)
 	)
 	local nearest = distance
 	for _, hit in ipairs(hits or {}) do
-		if not Collision.contains_unit(v, Actor.unit(hit[4])) and hit[2] < nearest then
+		local unit = Actor.unit(hit[4])
+		if not Collision.contains_unit(v, unit) and not (settings.ignore_characters and character(unit)) and hit[2] < nearest then
 			nearest = math.max(0, hit[2] - 0.4)
 		end
 	end
@@ -43,7 +50,8 @@ View.target = function (v, yaw, pitch, range)
 		for _, occupant in pairs(v.occupants) do
 			occupant_hit = occupant_hit or occupant.unit == unit
 		end
-		if not Collision.contains_unit(v, unit) and not occupant_hit and hit[2] < nearest then
+		if not Collision.contains_unit(v, unit) and not occupant_hit
+			and not (v.type.camera.ignore_characters and character(unit)) and hit[2] < nearest then
 			nearest = hit[2]
 			target = hit[1]
 		end

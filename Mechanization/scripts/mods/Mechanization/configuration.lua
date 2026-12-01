@@ -14,6 +14,7 @@ Configuration.vehicles = {
 	},
 	{ id = "wolfquad", values = { health = 2000 }, weapons = {} },
 	{ id = "goliath", values = { health = 15000 }, weapons = {} },
+	{ id = "dozer", values = { health = 20000, clamp_damage = 1400 }, weapons = { "clamp" } },
 }
 
 local by_id = {}
