@@ -37,7 +37,7 @@ local function set_talents(view, arch, talents)
 end
 
 local function clipboard_get_code()
-	local s = string.sub(Clipboard:get() or "", 1, 300)
+	local s = string.sub(Clipboard:get() or "", 1, 1024)
 	local args = string.split(string.trim(s), " ")
 	if #args < 2 then
 		return

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.4
+
+- Increased clipboard code length limit from 300 to 1024 characters
+
 ## 1.2.3
 
 - Updated mod metadata for new DMF
