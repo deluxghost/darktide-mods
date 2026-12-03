@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.3
+
+- Added support for some missing interactions
+
 ## 1.10.2
 
 - Supported new icon
