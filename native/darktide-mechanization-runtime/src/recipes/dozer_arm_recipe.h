@@ -926,7 +926,7 @@ static const MechRigidUnitFacePart mech_dozer_arm_face_parts[] = {
 };
 
 static const MechRigidUnitRecipe mech_dozer_arm_recipe = {
-    216743, UINT64_C(0x11b6597e8cd8070a),
+    216751, UINT64_C(0xb15cdaf453d2b2a9),
     16, mech_dozer_arm_part_names,
     330, mech_dozer_arm_components,
     "mech_dozer_arm_mesh",

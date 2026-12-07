@@ -5,13 +5,13 @@
 #include <string.h>
 #include <wchar.h>
 
+#include "dtintutils_resource.h"
 #include "unit_material_pack.h"
-
-uint64_t sa_resource_hash(const void *data, size_t size);
 
 #define MECH_ABSENT UINT32_MAX
 
-enum { V62_HEADER = 28, V43_HEADER = 48, MAX_RAW_SHADER = 0x40000, KRAKEN = 8, COMPRESS_NORMAL = 4 };
+enum { MATERIAL_VERSION = 68, SHADER_VERSION = 45, MATERIAL_HEADER = 28, SHADER_HEADER = 48,
+    MAX_RAW_SHADER = 0x40000, KRAKEN = 8, COMPRESS_NORMAL = 4 };
 
 typedef struct MechShaderBitEdit {
     uint32_t offset, width, expected, replacement;
@@ -131,7 +131,7 @@ static uint8_t *read_original(const MechUnitMaterialSource *source, const MechMa
     uint8_t *data = NULL;
     if (GetFileSizeEx(handle, &size) && size.QuadPart == rule->source_size &&
         (data = malloc(rule->source_size)) && ReadFile(handle, data, rule->source_size, &read, NULL) && read == rule->source_size &&
-        sa_resource_hash(data, read) == rule->source_hash) {
+        dtintutils_stingray_hash64(data, read) == rule->source_hash) {
         CloseHandle(handle);
         return data;
     }
@@ -178,27 +178,27 @@ static int rebuild_record(const MechUnitMaterialSource *source, const MechShader
     const uint8_t *packed, size_t packed_size, MechMaterialBuffer *out) {
     size_t raw_size = patch->raw_size;
     if (raw_size < 32 || raw_size > MAX_RAW_SHADER || patch->hash_offset < 20 || patch->hash_offset > raw_size - 16 ||
-        !kraken_header(packed, packed_size) || sa_resource_hash(packed, packed_size) != patch->source_cache) return 0;
+        !kraken_header(packed, packed_size) || dtintutils_stingray_hash64(packed, packed_size) != patch->source_cache) return 0;
     intptr_t bound = source->buffer_size(KRAKEN, (intptr_t)raw_size);
     if (bound <= 0 || bound > MAX_RAW_SHADER * 2) return 0;
     uint8_t *raw = malloc(raw_size), *replacement = malloc((size_t)bound);
     int ok = 0;
     if (!raw || !replacement || source->decode(packed, (intptr_t)packed_size, raw, (intptr_t)raw_size,
             1, 0, 0, NULL, 0, NULL, NULL, NULL, 0, 3) != (intptr_t)raw_size ||
-        memcmp(raw, "DXBC", 4) || u32(raw + 24) != raw_size || sa_resource_hash(raw, raw_size) != patch->source_raw_hash ||
+        memcmp(raw, "DXBC", 4) || u32(raw + 24) != raw_size || dtintutils_stingray_hash64(raw, raw_size) != patch->source_raw_hash ||
         !update_bits(raw, raw_size, &patch->edits[0]) || !update_bits(raw, raw_size, &patch->edits[1])) goto done;
     memcpy(raw + 4, patch->signature, sizeof(patch->signature));
     memcpy(raw + patch->hash_offset, patch->hash, sizeof(patch->hash));
-    if (sa_resource_hash(raw, raw_size) != patch->signed_raw_hash) goto done;
+    if (dtintutils_stingray_hash64(raw, raw_size) != patch->signed_raw_hash) goto done;
     intptr_t n = source->encode(KRAKEN, raw, (intptr_t)raw_size, replacement, COMPRESS_NORMAL, NULL, NULL, NULL, NULL, 0);
     if (n <= 0 || n > bound || !kraken_header(replacement, (size_t)n) ||
         source->decode(replacement, n, raw, (intptr_t)raw_size, 1, 0, 0, NULL, 0, NULL, NULL, NULL, 0, 3) != (intptr_t)raw_size ||
-        sa_resource_hash(raw, raw_size) != patch->signed_raw_hash) goto done;
+        dtintutils_stingray_hash64(raw, raw_size) != patch->signed_raw_hash) goto done;
     uint8_t length[4], trailer[16];
     put32(length, (uint32_t)n);
     put32(trailer, 5);
     put32(trailer + 4, (uint32_t)raw_size);
-    put64(trailer + 8, sa_resource_hash(replacement, (size_t)n));
+    put64(trailer + 8, dtintutils_stingray_hash64(replacement, (size_t)n));
     ok = append(out, length, sizeof(length)) && append(out, replacement, (size_t)n) && append(out, trailer, sizeof(trailer));
 done:
     free(raw);
@@ -209,21 +209,21 @@ done:
 static int rebuild_material(const MechUnitMaterialSource *source, uint32_t index, const uint8_t *data, MechMaterialBuffer *out) {
     const MechMaterialRule *rule = &mech_dozer_material_rules[index];
     const size_t size = rule->source_size;
-    if (size < 48 || u32(data) != 62 || u32(data + 4) != V62_HEADER || u32(data + 8) < 20 ||
-        u32(data + 8) > size - V62_HEADER || u32(data + V62_HEADER) != 0) return 0;
-    const size_t params_end = V62_HEADER + u32(data + 8);
+    if (size < 48 || u32(data) != MATERIAL_VERSION || u32(data + 4) != MATERIAL_HEADER || u32(data + 8) < 20 ||
+        u32(data + 8) > size - MATERIAL_HEADER || u32(data + MATERIAL_HEADER) != 0) return 0;
+    const size_t params_end = MATERIAL_HEADER + u32(data + 8);
     const size_t shader = u32(data + 12), shader_size = u32(data + 16), aux = u32(data + 20), aux_size = u32(data + 24);
     if (shader_size == 0) {
         if (shader != MECH_ABSENT || aux != MECH_ABSENT || aux_size || params_end != size || rule->patch_count ||
             !append(out, data, size)) return 0;
     } else {
-        if (shader != params_end || shader % 4 || shader_size < V43_HEADER || shader_size > size - shader ||
+        if (shader != params_end || shader % 4 || shader_size < SHADER_HEADER || shader_size > size - shader ||
             !rule->patch_count || rule->first_patch > COUNT_OF(mech_dozer_shader_patches) ||
             rule->patch_count > COUNT_OF(mech_dozer_shader_patches) - rule->first_patch) return 0;
         const size_t shader_end = shader + shader_size;
         if (aux_size ? (aux != shader_end || aux_size != size - aux) : (aux != MECH_ABSENT || size != shader_end)) return 0;
         size_t dev = u32(data + shader + 40), span = u32(data + shader + 44), footer = u32(data + shader + 20);
-        if (u32(data + shader) != 43 || u32(data + shader + 4) != (uint32_t)(rule->source >> 32) || dev < V43_HEADER ||
+        if (u32(data + shader) != SHADER_VERSION || u32(data + shader + 4) != (uint32_t)(rule->source >> 32) || dev < SHADER_HEADER ||
             dev > shader_size || span > shader_size - dev || footer != ((dev + span + 3) & ~(size_t)3) || footer >= shader_size ||
             !append(out, data, shader + dev)) return 0;
         size_t cursor = shader + dev, end = cursor + span;
@@ -257,7 +257,7 @@ static int rebuild_material(const MechUnitMaterialSource *source, uint32_t index
         if (u64(data + at) != (parent < 0 ? 0 : mech_dozer_material_rules[parent].source)) return 0;
         put64(out->data + at, parent < 0 ? 0 : mech_dozer_material_rules[parent].private_name);
     }
-    return out->size == rule->private_size && sa_resource_hash(out->data, out->size) == rule->private_hash;
+    return out->size == rule->private_size && dtintutils_stingray_hash64(out->data, out->size) == rule->private_hash;
 }
 
 int mech_unit_material_pack_generate(const MechUnitMaterialSource *source, MechUnitMaterialPack *pack, char *error, size_t cap) {

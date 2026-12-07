@@ -7,8 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "dtintutils.h"
+#include "dtintutils_resource.h"
 #include "mechanization_runtime.h"
+#include "package_filter_contract.h"
 
 #define MECH_MAX_ACTIVE_FILTERS 32u
 #define MECH_MAX_ALLOWLIST_ENTRIES 4096u
@@ -51,45 +52,6 @@ static void set_error(char *buffer, size_t capacity, const char *format, ...) {
     vsnprintf(buffer, capacity, format, args);
     va_end(args);
     buffer[capacity - 1] = '\0';
-}
-
-/* Stingray 64-bit MurmurHash2 (seed = 0, little-endian 64-bit blocks). */
-static uint64_t stingray_hash64(const char *data, size_t length) {
-    const uint64_t m = UINT64_C(0xc6a4a7935bd1e995);
-    const int r = 47;
-    uint64_t h = (uint64_t)length * m;
-    const uint8_t *bytes = (const uint8_t *)data;
-    size_t blocks = length / 8u;
-
-    for (size_t i = 0; i < blocks; ++i) {
-        uint64_t k = 0;
-        memcpy(&k, bytes + i * 8u, sizeof(k));
-        k *= m;
-        k ^= k >> r;
-        k *= m;
-        h ^= k;
-        h *= m;
-    }
-
-    const uint8_t *tail = bytes + blocks * 8u;
-    switch (length & 7u) {
-        case 7: h ^= (uint64_t)tail[6] << 48; /* fallthrough */
-        case 6: h ^= (uint64_t)tail[5] << 40; /* fallthrough */
-        case 5: h ^= (uint64_t)tail[4] << 32; /* fallthrough */
-        case 4: h ^= (uint64_t)tail[3] << 24; /* fallthrough */
-        case 3: h ^= (uint64_t)tail[2] << 16; /* fallthrough */
-        case 2: h ^= (uint64_t)tail[1] << 8;  /* fallthrough */
-        case 1: h ^= (uint64_t)tail[0];
-                h *= m;
-                break;
-        default:
-                break;
-    }
-
-    h ^= h >> r;
-    h *= m;
-    h ^= h >> r;
-    return h;
 }
 
 static int compare_resource_keys(const void *lhs, const void *rhs) {
@@ -374,30 +336,7 @@ static int ensure_initialized_locked(char *error, size_t error_capacity) {
     }
 
     DtIntUtilsFunction primary;
-    DtIntUtilsFunction secondary;
-    if (!dtintutils_find_unique_function_by_exact_string(
-            &g_module,
-            "PatchedResourcePackage::start_loading_resources",
-            &primary,
-            g_init_error,
-            sizeof(g_init_error)) ||
-        !dtintutils_find_unique_function_by_exact_string(
-            &g_module,
-            "%s.package: Failed loading `%s` named `%s`",
-            &secondary,
-            g_init_error,
-            sizeof(g_init_error))) {
-        g_init_failed = 1;
-        set_error(error, error_capacity, "%s", g_init_error);
-        return 0;
-    }
-
-    if (primary.start != secondary.start || primary.size < 512u || primary.size > 8192u) {
-        set_error(
-            g_init_error,
-            sizeof(g_init_error),
-            "PatchedResourcePackage::start_loading_resources failed independent semantic checks"
-        );
+    if (!mech_package_filter_validate(&g_module, &primary, g_init_error, sizeof(g_init_error))) {
         g_init_failed = 1;
         set_error(error, error_capacity, "%s", g_init_error);
         return 0;
@@ -405,14 +344,27 @@ static int ensure_initialized_locked(char *error, size_t error_capacity) {
 
     pin_self_module();
 
+    static const DtIntUtilsPatternByte beta_entry[] = {
+        {0x48,0},{0x8b,0},{0xc4,0},{0x88,0},{0x50,0},{0x10,0},
+        {0x48,0},{0x81,0},{0xec,0},{0xb8,0},{0,0},{0,0},{0,0},
+    };
+    DtIntUtilsEntrySnapshot entry_snapshot;
+    if (!dtintutils_hook_snapshot_entry(
+            primary.start, primary.size, beta_entry, ARRAYSIZE(beta_entry), &entry_snapshot)) {
+        g_init_failed = 1;
+        set_error(error, error_capacity,
+                  "start_loading_resources has neither the verified entry nor a recognized chainable detour");
+        set_error(g_init_error, sizeof(g_init_error), "%s", error ? error : "entry snapshot failed");
+        return 0;
+    }
     const DtIntUtilsHookRequest request = {
         &g_start_resources_hook,
         primary.start,
         (void *)start_loading_resources_detour,
-        NULL,
-        0
+        entry_snapshot.expected,
+        entry_snapshot.expected_size
     };
-    if (!dtintutils_hooks_install(&request, 1u, g_init_error, sizeof(g_init_error))) {
+    if (!dtintutils_hooks_install_chainable(&request, 1u, g_init_error, sizeof(g_init_error))) {
         g_init_failed = 1;
         set_error(error, error_capacity, "%s", g_init_error);
         return 0;
@@ -471,9 +423,9 @@ int32_t MechRuntime_FilterAttach(
     uint32_t package_id = 0;
     uint32_t package_state = 0;
     memcpy(&package_id, package + 0x50, sizeof(package_id));
-    memcpy(&package_state, package + 0x58, sizeof(package_state));
+    memcpy(&package_state, package + 0x5c, sizeof(package_state));
 
-    uint32_t expected_id = (uint32_t)(stingray_hash64(package_name, strlen(package_name)) >> 32);
+    uint32_t expected_id = (uint32_t)(dtintutils_stingray_hash64(package_name, strlen(package_name)) >> 32);
     if (package_id != expected_id || package[0x54] != 1u || package_state != 0u) {
         set_error(
             error,

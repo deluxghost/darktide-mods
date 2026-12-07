@@ -1,21 +1,52 @@
-#include "runtime_internal.h" /* sibling Simple Assets layout analyzers only */
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <wchar.h>
 
+#include "dtintutils_resource.h"
 #include "unit_resources.h"
+#include "unit_flush_contract.h"
 #include "recipes/dozer_recipe.h"
+#include "recipes/demolisher_recipe.h"
+#include "recipes/chimera_recipe.h"
 
+typedef void (*MechLoadFn)(void *, uint32_t, const uint64_t *, const uint64_t *, void *, uint8_t, uint8_t);
+typedef void *(*MechGetRawResourceFn)(void *, const uint64_t *, const uint64_t *);
+typedef uint32_t (*MechQueueRequestFn)(void *, void *);
+typedef void (*MechQueuePushFn)(void *, const void *);
+typedef void (*MechWorkerAllocateFn)(void *, DtIntUtilsResourceWorkerAllocation *, uint64_t, uint64_t);
+typedef uint64_t (*MechIoOpenFn)(void *, const char *, uint64_t, uint64_t, uint32_t, void *, uint8_t);
+typedef uint64_t (*MechIoSizeFn)(void *, uint64_t);
+typedef void (*MechResourceLookupFn)(void *, void *, void *);
 typedef void (*MechCaptureFn)(void *, void *, void *);
 typedef void (*MechUnloadFn)(void *, uint32_t, const uint64_t *, const uint64_t *, void *, uint8_t);
 typedef void (*MechFlushFn)(void *);
 typedef void (*MechIoCloseFn)(void *, uint64_t, void *);
 
+typedef struct MechEngineApi {
+    uint8_t *load;
+    uint8_t *get_raw_resource;
+    uint8_t *queue_push;
+    uint32_t queue_request_size;
+    void **resource_manager_slot;
+    uint32_t resource_lookup_user_data_offset;
+    uint32_t resource_lookup_callback_offset;
+    DtIntUtilsResourceTypeLayout type_layout;
+    DtIntUtilsResourceQueueReadShape queue_shape;
+    DtIntUtilsResourceStreamRequestShape stream_request_shape;
+} MechEngineApi;
+
 enum {
-    MECH_REQUEST_CANCELLED = 0x88, MECH_REQUEST_BUNDLE_ERROR = 0x89, MECH_IO_CLOSE_SLOT = 0x18,
-    MECH_REQUEST_DESTRUCTOR = 0x70, MECH_REQUEST_RAW = 0x90
+    MECH_IO_CLOSE_SLOT = 0x18,
+    MECH_BETA_REQUEST_CONTEXT = 0x18,
+    MECH_REQUEST_DESTRUCTOR = 0x70,
+    MECH_BETA_REQUEST_CANCELLED = 0x84,
+    MECH_REQUEST_RAW = 0x88
 };
 
 /* Shared by unit and material admissions. Negative phases both fail polling,
@@ -24,8 +55,8 @@ enum {
     MECH_READ_CANCEL_QUEUED = -2, MECH_READ_FAILED = -1
 };
 
-static SaImage image;
-static SaEngineApi engine;
+static DtIntUtilsModule image;
+static MechEngineApi engine;
 static DtIntUtilsHook queue_hook, capture_hook;
 static MechUnloadFn unload_resource;
 static MechFlushFn flush_resources;
@@ -35,21 +66,32 @@ static int initialized;
 
 /* Source is single-assignment. Published derived bytes are owned by the
  * lifecycle, which drains both loader lanes before clearing the pointer. */
-static MechUnitSource cached_source;
-static volatile LONG capture_state;
-typedef struct MechDozerPublication {
+static MechUnitSource cached_sources[MECH_SOURCE_COUNT];
+static volatile LONG capture_states[MECH_SOURCE_COUNT];
+typedef struct MechDerivedPublication {
     uint64_t name;
     const uint8_t *data;
     size_t size;
     volatile LONG phase; /* 0 absent, 1 armed, 2 accepted; negative as above */
     const char *read_failure;
     void *manager, *raw;
+    uint32_t baseline_refs;
     int finalized, admission_drained, unload_issued, unload_drained, quarantined;
-} MechDozerPublication;
+} MechDerivedPublication;
 
-/* Exactly the two units of one rig. Every other key stays on the existing
+/* Derived units across supported rigs. Every other key stays on the existing
  * queue chain. A cancelled admission can quarantine only its own name. */
-static MechDozerPublication units[MECH_DOZER_UNIT_COUNT];
+static MechDerivedPublication units[MECH_DERIVED_UNIT_COUNT];
+
+static const struct {
+    MechSourceSlot slot;
+    uint64_t hash;
+    const MechRigidUnitRecipe *recipe;
+} source_specs[MECH_SOURCE_COUNT] = {
+    { MECH_SOURCE_DOZER, MECH_DOZER_SOURCE_HASH, &mech_dozer_recipe },
+    { MECH_SOURCE_DEMOLISHER, MECH_DEMOLISHER_SOURCE_HASH, &mech_demolisher_recipe },
+    { MECH_SOURCE_CHIMERA, MECH_CHIMERA_SOURCE_HASH, &mech_chimera_recipe },
+};
 
 /* Only one pack entry is ever in the loader lanes. Owner bookkeeping is not
  * touched by the hook; its request fields are immutable while armed/draining. */
@@ -68,8 +110,7 @@ static void *material_retirement_raw;
 static const uint8_t *material_destructor;
 static uint64_t material_quarantined;
 
-/* The borrowed layout analyzers use these two small utility callbacks. */
-void sa_set_error(char *buffer, size_t size, const char *format, ...) {
+static void mech_set_error(char *buffer, size_t size, const char *format, ...) {
     if (!buffer || !size) return;
     va_list args;
     va_start(args, format);
@@ -78,28 +119,15 @@ void sa_set_error(char *buffer, size_t size, const char *format, ...) {
     buffer[size - 1] = '\0';
 }
 
-uint64_t sa_resource_hash(const void *data, size_t size) {
-    const uint8_t *p = data;
-    const uint64_t mul = UINT64_C(0xc6a4a7935bd1e995);
-    uint64_t hash = (uint64_t)size * mul;
-    while (size >= 8) {
-        uint64_t key;
-        memcpy(&key, p, sizeof(key));
-        key *= mul;
-        key ^= key >> 47;
-        key *= mul;
-        hash = (hash ^ key) * mul;
-        p += 8;
-        size -= 8;
-    }
-    for (size_t i = 0; i < size; ++i) hash ^= (uint64_t)p[i] << (i * 8);
-    if (size) hash *= mul;
-    hash ^= hash >> 47;
-    hash *= mul;
-    return hash ^ (hash >> 47);
+static int mech_verify_beta_queue_layout(const DtIntUtilsResourceQueueReadShape *s, uint32_t request_size) {
+    return request_size == 0xd0 &&
+        s->package_id_offset == 4 && s->type_hash_offset == 8 && s->name_hash_offset == 0x10 &&
+        s->data_offset == 0xa0 && s->size_offset == 0xa8 && s->handle_offset == 0xb8 &&
+        s->io_loader_offset == 0x228 && s->input_queue_offset == 0x180 &&
+        s->worker_allocate_slot == 0x80 && s->io_open_slot == 8 && s->io_size_slot == 0x20;
 }
 
-static int exact_count(const SaFunction *function, const char *ida, size_t count, const uint8_t **match) {
+static int exact_count(const DtIntUtilsFunction *function, const char *ida, size_t count, const uint8_t **match) {
     DtIntUtilsPatternByte bytes[DTINTUTILS_MAX_IDA_PATTERN_BYTES];
     size_t length = sizeof(bytes) / sizeof(*bytes);
     return dtintutils_parse_ida_pattern(ida, bytes, &length, NULL, 0) &&
@@ -115,62 +143,64 @@ static const uint8_t *call_at(const uint8_t *site) {
     return dtintutils_is_executable_address(&image, target) ? target : NULL;
 }
 
-static int verify_capture(const SaFunction *callback) {
-    const SaQueueReadShape *shape = &engine.queue_shape;
+static int verify_capture(const DtIntUtilsFunction *callback) {
+    const DtIntUtilsResourceQueueReadShape *shape = &engine.queue_shape;
     /* Independent callback-side reads, not only the producer's queue layout. */
-    return shape->data_offset == 0xa8 && shape->size_offset == 0xb0 &&
-        ((shape->type_hash_offset == 8 && shape->name_hash_offset == 0x10) ||
-         (shape->type_hash_offset == 0x10 && shape->name_hash_offset == 8)) &&
+    return shape->data_offset == 0xa0 && shape->size_offset == 0xa8 &&
         exact_count(callback, "8B 07", 1, NULL) &&
         exact_count(callback, "83 F8 01 0F 85 ?? ?? ?? ??", 1, NULL) &&
-        exact_count(callback, "48 8B 8F A8 00 00 00 48 8D 05 ?? ?? ?? ?? 8B 97 B0 00 00 00", 1, NULL) &&
+        exact_count(callback, "48 8B 8F A0 00 00 00 48 8D 05 ?? ?? ?? ?? 8B 97 A8 00 00 00", 1, NULL) &&
         exact_count(callback, "48 8D 47 24 4C 8B 57 68", 1, NULL) &&
         exact_count(callback, "83 F8 02 0F 85 ?? ?? ?? ??", 1, NULL) &&
-        exact_count(callback, "4C 8B 4F 60 4C 8B 47 50 48 8B 97 90 00 00 00 48 8B 4F 78 FF 57 70", 1, NULL) &&
-        engine.stream_request_shape.flag_offset == 0x21 && engine.stream_request_shape.location_offset == 0x24;
+        exact_count(callback, "4C 8B 4F 60 4C 8B 47 50 48 8B 97 88 00 00 00 48 8B 4F 78 FF 57 70", 1, NULL) &&
+        engine.stream_request_shape.flag_offset == 0x21 && engine.stream_request_shape.location_offset == 0x24 &&
+        engine.stream_request_shape.path_size == 0x20 && engine.stream_request_shape.range_offset == 0x44 &&
+        engine.stream_request_shape.location_size == 0x28;
 }
 
-static int verify_queue_dispatch(const SaFunction *queue, const SaFunction *read) {
+static int verify_queue_dispatch(const DtIntUtilsFunction *queue, const DtIntUtilsFunction *read) {
     const uint8_t *normal, *context;
     /* Both queue_read paths are inside queue_request. The no-context path
      * dereferences a vanilla bundle provider before it reaches queue_read. */
-    return exact_count(queue, "45 33 C0 48 8B D7 49 8B CF E8 ?? ?? ?? ?? 8B F0", 1, &normal) &&
-        exact_count(queue, "4C 8D 45 B0 C6 47 20 01 48 8B D7 49 8B CF E8 ?? ?? ?? ?? 48 8D 4D D8 8B F0", 1, &context) &&
+    return exact_count(queue, "45 33 C0 48 8B D6 49 8B CD E8 ?? ?? ?? ?? 44 8B F0", 1, &normal) &&
+        exact_count(queue, "4C 8D 45 B0 C6 46 20 01 48 8B D6 49 8B CD E8 ?? ?? ?? ?? 44 8B F0 48 8D 4D D8", 1, &context) &&
         call_at(normal + 9) == read->start && call_at(context + 14) == read->start &&
-        exact_count(queue, "83 F8 01 0F 85 ?? ?? ?? ?? 48 8B 4F 18", 1, NULL) &&
-        exact_count(queue, "49 8B 4F 58 4C 8B 47 10 48 8B 57 08 48 8B 01 FF 50 58", 1, NULL);
+        exact_count(queue, "83 F8 01 0F 85 ?? ?? ?? ?? 48 8B 4E 18", 1, NULL) &&
+        exact_count(queue, "49 8B 4D 58 4C 8B 46 10 48 8B 56 08 48 8B 01 FF 50 58", 1, NULL);
 }
 
-static int verify_cancel_and_close(const SaFunction *queue, const SaFunction *transfer) {
-    /* The native queue error byte is not the cancellation byte. Transfer
-     * checks cancellation first and otherwise closes its request I/O handle. */
-    return engine.queue_request_size > MECH_REQUEST_BUNDLE_ERROR &&
-        engine.queue_shape.io_loader_offset == 0x228 && engine.queue_shape.handle_offset == 0xc0 &&
-        exact_count(queue, "C6 87 89 00 00 00 01", 1, NULL) &&
-        exact_count(transfer, "40 38 AE 88 00 00 00 0F 85 ?? ?? ?? ??", 1, NULL) &&
-        exact_count(transfer, "48 8B 8F 28 02 00 00 4C 8B C7 48 8B 96 C0 00 00 00 48 8B 01 FF 50 18", 1, NULL);
+static int verify_cancel_and_close(const DtIntUtilsFunction *queue, const DtIntUtilsFunction *transfer,
+    const DtIntUtilsFunction *dispatch, const DtIntUtilsFunction *callback) {
+    const uint8_t *branch;
+    /* All three stages test request +0x84. A cancelled request reaches the
+     * output queue, but skips I/O close and the parse/destroy callback. */
+    return exact_count(queue, "44 38 B6 84 00 00 00 0F 85 ?? ?? ?? ??", 1, NULL) &&
+        exact_count(transfer, "40 38 AE 84 00 00 00 0F 85 ?? ?? ?? ??", 1, NULL) &&
+        exact_count(transfer, "48 8B 8F 28 02 00 00 4C 8B C7 48 8B 96 B8 00 00 00 48 8B 01 FF 50 18", 1, NULL) &&
+        exact_count(dispatch, "48 8D 55 B0 48 8B CE 44 38 75 34 75 0E 4C 8D 85 80 00 00 00 E8 ?? ?? ?? ?? EB 05 E8 ?? ?? ?? ??", 1, &branch) &&
+        call_at(branch + 20) == callback->start &&
+        call_at(branch + 27) && call_at(branch + 27) != callback->start;
 }
 
-static int verify_lifecycle(const SaFunction *load, const SaFunction *raw, const SaFunction *unload,
-    const SaFunction *flush, const uint8_t *push) {
-    const uint8_t *barriers, *load_op, *unload_op;
+static int verify_lifecycle(const DtIntUtilsFunction *load, const DtIntUtilsFunction *raw, const DtIntUtilsFunction *unload,
+    const DtIntUtilsFunction *flush, const DtIntUtilsFunction *wait, const uint8_t *push) {
+    const uint8_t *load_op, *unload_op;
     /* Both operation construction sites must use the queue's independently
      * derived push target. Flush requests and waits on both priority lanes. */
-    if (!exact_count(load, "C7 44 24 40 01 00 00 00", 1, &load_op) ||
-        !exact_count(unload, "C7 45 10 02 00 00 00 4C 89 6D 70", 1, &unload_op) ||
+    if (!exact_count(load, "C7 44 24 30 01 00 00 00", 1, &load_op) ||
+        !exact_count(unload, "C7 45 30 02 00 00 00 4C 89 A5 90 00 00 00", 1, &unload_op) ||
         (size_t)(load->start + load->size - load_op) < 41 || call_at(load_op + 36) != push ||
-        (size_t)(unload->start + unload->size - unload_op) < 29 || call_at(unload_op + 24) != push ||
+        (size_t)(unload->start + unload->size - unload_op) < 32 || call_at(unload_op + 27) != push ||
         !exact_count(unload, "48 89 5C 24 10 4C 89 4C 24 20 4C 89 44 24 18", 1, NULL) ||
         !exact_count(raw, "E8 ?? ?? ?? ?? 48 8B 38", 1, NULL) ||
-        !exact_count(flush, "B2 01 48 8B CE E8 ?? ?? ?? ?? 33 D2 48 8B CE 8B D8 E8 ?? ?? ?? ?? 41 B0 01 8B D3 48 8B CE 8B F8 E8 ?? ?? ?? ?? 45 33 C0 8B D7 48 8B CE E8 ?? ?? ?? ??", 1, &barriers)) return 0;
-    const uint8_t *make = call_at(barriers + 5), *wait = call_at(barriers + 32);
-    return make && wait && make != wait && call_at(barriers + 17) == make && call_at(barriers + 45) == wait &&
+        !mech_verify_flush(&image, flush, wait->start)) return 0;
+    return
         /* Unload producer independently supplies the destructor and raw in
          * the same request fields consumed by op2 in verify_capture. */
         engine.queue_request_size >= MECH_REQUEST_RAW + sizeof(void *) &&
         engine.queue_shape.type_hash_offset == 8 && engine.queue_shape.name_hash_offset == 0x10 &&
-        exact_count(unload, "48 8B 00 48 89 85 A0 00 00 00", 1, NULL) &&
-        exact_count(unload, "49 8B 46 28 48 89 85 80 00 00 00", 1, NULL);
+        exact_count(unload, "48 8B 00 48 89 85 B8 00 00 00", 1, NULL) &&
+        exact_count(unload, "49 8B 46 28 48 89 85 A0 00 00 00", 1, NULL);
 }
 
 static int readonly_image(const void *p, size_t size) {
@@ -193,11 +223,11 @@ static int request_identity(const void *request, uint32_t expected_op, uint64_t 
     return type == expected_type && name == expected_name;
 }
 
-static int valid_stream_descriptor(const char *path, size_t length, uint64_t stream_range) {
+static int valid_stream_descriptor(const char *path, size_t length, uint64_t stream_range, size_t expected_stream_size) {
     const uint32_t length_word = (uint32_t)(stream_range >> 32);
     if (length != 31 || memcmp(path, "data/", 5) || path[7] != '/' ||
         memcmp(path + 24, ".stream", 7) || path[5] != path[8] || path[6] != path[9] ||
-        (length_word != UINT32_MAX && length_word != mech_dozer_recipe.stream_size)) return 0;
+        (length_word != UINT32_MAX && length_word != expected_stream_size)) return 0;
     for (size_t i = 8; i < 24; ++i) {
         const char c = path[i];
         if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return 0;
@@ -205,12 +235,12 @@ static int valid_stream_descriptor(const char *path, size_t length, uint64_t str
     return 1;
 }
 
-static void capture_original(void *worker, void *request, void *allocator) {
+static void try_capture_source(MechSourceSlot slot, uint64_t expected_hash, const MechRigidUnitRecipe *recipe, void *request) {
     const uint8_t *p = request;
-    const SaStreamRequestShape *stream = &engine.stream_request_shape;
-    if (InterlockedCompareExchange(&capture_state, 0, 0) == 0 && request_identity(request, 1, unit_type, MECH_DOZER_SOURCE_HASH) &&
-        p[MECH_REQUEST_CANCELLED] == 0 && p[MECH_REQUEST_BUNDLE_ERROR] == 0 &&
-        p[stream->flag_offset] == 1 && InterlockedCompareExchange(&capture_state, 1, 0) == 0) {
+    const DtIntUtilsResourceStreamRequestShape *stream = &engine.stream_request_shape;
+    if (InterlockedCompareExchange(&capture_states[slot], 0, 0) == 0 && request_identity(request, 1, unit_type, expected_hash) &&
+        p[MECH_BETA_REQUEST_CANCELLED] == 0 &&
+        p[stream->flag_offset] == 1 && InterlockedCompareExchange(&capture_states[slot], 1, 0) == 0) {
         const uint8_t *data;
         uint32_t size; /* this consumer loads the DWORD at the shared size slot */
         uint64_t range;
@@ -219,21 +249,28 @@ static void capture_original(void *worker, void *request, void *allocator) {
         memcpy(&data, p + engine.queue_shape.data_offset, sizeof(data));
         memcpy(&size, p + engine.queue_shape.size_offset, sizeof(size));
         memcpy(&range, p + stream->range_offset, sizeof(range));
-        if (end && (size_t)(end - path) < sizeof(cached_source.stream_path) &&
-            valid_stream_descriptor(path, (size_t)(end - path), range) &&
-            size == mech_dozer_recipe.payload_size && dtintutils_is_readable_range(data, size) &&
-            sa_resource_hash(data, size) == mech_dozer_recipe.payload_hash) {
+        if (end && (size_t)(end - path) < sizeof(cached_sources[slot].stream_path) &&
+            valid_stream_descriptor(path, (size_t)(end - path), range, recipe->stream_size) &&
+            size == recipe->payload_size && dtintutils_is_readable_range(data, size) &&
+            dtintutils_stingray_hash64(data, size) == recipe->payload_hash) {
             uint8_t *copy = HeapAlloc(GetProcessHeap(), 0, size);
             if (copy) {
                 memcpy(copy, data, size);
-                cached_source.payload = copy;
-                cached_source.payload_size = size;
-                memcpy(cached_source.stream_path, path, (size_t)(end - path) + 1);
-                cached_source.stream_range = range;
-                InterlockedExchange(&capture_state, 2);
+                cached_sources[slot].payload = copy;
+                cached_sources[slot].payload_size = size;
+                memcpy(cached_sources[slot].stream_path, path, (size_t)(end - path) + 1);
+                cached_sources[slot].stream_range = range;
+                InterlockedExchange(&capture_states[slot], 2);
             }
         }
-        InterlockedCompareExchange(&capture_state, 0, 1);
+        InterlockedCompareExchange(&capture_states[slot], 0, 1);
+    }
+}
+
+static void capture_original(void *worker, void *request, void *allocator) {
+    const uint8_t *p = request;
+    for (size_t i = 0; i < ARRAYSIZE(source_specs); ++i) {
+        try_capture_source(source_specs[i].slot, source_specs[i].hash, source_specs[i].recipe, request);
     }
     int retires_material = 0;
     if (InterlockedCompareExchange(&material_retirement, 0, 0) == 1 &&
@@ -247,15 +284,15 @@ static void capture_original(void *worker, void *request, void *allocator) {
     if (retires_material) InterlockedExchange(&material_retirement, 2);
 }
 
-static uint64_t queue_derived(void *worker, void *request) {
-    SaQueueRequestFn original = (SaQueueRequestFn)queue_hook.trampoline;
+static uint32_t queue_derived(void *worker, void *request) {
+    MechQueueRequestFn original = (MechQueueRequestFn)queue_hook.trampoline;
     uint64_t type = unit_type, name;
     const uint8_t *data;
     size_t length;
     volatile LONG *phase;
     const char **failure_slot;
-    MechDozerPublication *unit = NULL;
-    for (size_t i = 0; i < MECH_DOZER_UNIT_COUNT; ++i) {
+    MechDerivedPublication *unit = NULL;
+    for (size_t i = 0; i < MECH_DERIVED_UNIT_COUNT; ++i) {
         if (InterlockedCompareExchange(&units[i].phase, 0, 0) == 1 &&
             request_identity(request, 1, type, units[i].name)) {
             unit = &units[i];
@@ -273,7 +310,7 @@ static uint64_t queue_derived(void *worker, void *request) {
         const uint8_t *p = request;
         void *context;
         uint32_t package;
-        memcpy(&context, p + 0x18, sizeof(context));
+        memcpy(&context, p + MECH_BETA_REQUEST_CONTEXT, sizeof(context));
         memcpy(&package, p + engine.queue_shape.package_id_offset, sizeof(package));
         name = material_pending->name;
         if (context || package != (uint32_t)(name >> 32)) return original(worker, request);
@@ -285,27 +322,28 @@ static uint64_t queue_derived(void *worker, void *request) {
     } else {
         return original(worker, request);
     }
-    const SaQueueReadShape *shape = &engine.queue_shape;
+    if (((const uint8_t *)request)[MECH_BETA_REQUEST_CANCELLED] != 0) return original(worker, request);
+    const DtIntUtilsResourceQueueReadShape *shape = &engine.queue_shape;
     uint8_t *p = request;
     void *io;
     void **worker_vtable, **io_vtable;
-    SaWorkerAllocateFn allocate;
-    SaIoOpenFn open_carrier;
-    SaIoSizeFn get_size;
+    MechWorkerAllocateFn allocate;
+    MechIoOpenFn open_carrier;
+    MechIoSizeFn get_size;
     MechIoCloseFn close_carrier;
-    SaWorkerAllocation allocation = {0};
+    DtIntUtilsResourceWorkerAllocation allocation = {0};
     uint32_t package_id;
     void *input_queue = NULL;
     const char *diagnostic = "Derived dozer request or loader object layout is unavailable";
     if (!dtintutils_is_writable_range(p, engine.queue_request_size) ||
         !dtintutils_is_readable_range(worker, (size_t)shape->io_loader_offset + sizeof(void *))) goto failed;
     input_queue = (uint8_t *)worker + shape->input_queue_offset;
-    if (!dtintutils_is_writable_range(input_queue, sizeof(void *))) {
+    if (!dtintutils_is_writable_range(input_queue, 0x20)) {
         input_queue = NULL;
         goto failed;
     }
     void *context;
-    memcpy(&context, p + 0x18, sizeof(context));
+    memcpy(&context, p + MECH_BETA_REQUEST_CONTEXT, sizeof(context));
     if (context) goto failed;
     memcpy(&package_id, p + shape->package_id_offset, sizeof(package_id));
     if (package_id != (uint32_t)(name >> 32)) goto failed;
@@ -331,7 +369,7 @@ static uint64_t queue_derived(void *worker, void *request) {
         goto failed;
     }
     allocate(worker, &allocation, length, sizeof(void *));
-    if (!allocation.data) {
+    if (!dtintutils_is_writable_range(allocation.data, length)) {
         /* Cancellation suppresses native transfer's close. This handle is
          * valid (size query succeeded), so retire it on the input thread. */
         close_carrier(io, handle, worker);
@@ -344,8 +382,8 @@ static uint64_t queue_derived(void *worker, void *request) {
     memcpy(p + shape->size_offset, &size, sizeof(size));
     memcpy(p + shape->data_offset, &allocation.data, sizeof(allocation.data));
     /* This synthetic key has no stock bundle provider. Match the vanilla
-     * queue_request push and the proven SimpleAssets one-buffer return. */
-    ((SaQueuePushFn)engine.queue_push)(input_queue, request);
+     * queue_request push and its one-buffer return convention. */
+    ((MechQueuePushFn)engine.queue_push)(input_queue, request);
     InterlockedExchange(phase, 2);
     return 1;
 failed:
@@ -354,8 +392,8 @@ failed:
      * native transfer then skips I/O retirement and parsing. */
     *failure_slot = diagnostic;
     if (input_queue) {
-        p[MECH_REQUEST_CANCELLED] = 1;
-        ((SaQueuePushFn)engine.queue_push)(input_queue, request);
+        p[MECH_BETA_REQUEST_CANCELLED] = 1;
+        ((MechQueuePushFn)engine.queue_push)(input_queue, request);
         InterlockedExchange(phase, MECH_READ_CANCEL_QUEUED);
     } else {
         InterlockedExchange(phase, MECH_READ_FAILED);
@@ -369,21 +407,22 @@ static void *current_manager(char *error, size_t cap) {
         memcpy(&manager, engine.resource_manager_slot, sizeof(manager));
         if (dtintutils_is_readable_range(manager, 0x100)) return manager;
     }
-    sa_set_error(error, cap, "Derived unit ResourceManager is unavailable");
+    mech_set_error(error, cap, "Derived unit ResourceManager is unavailable");
     return NULL;
 }
 
-static void *raw_lookup(void *manager, const MechDozerPublication *unit) {
-    return ((SaGetRawResourceFn)engine.get_raw_resource)(manager, &unit_type, &unit->name);
+static void *raw_lookup(void *manager, const MechDerivedPublication *unit) {
+    return ((MechGetRawResourceFn)engine.get_raw_resource)(manager, &unit_type, &unit->name);
 }
 
 static void *material_lookup(void *manager, const MechUnitMaterialEntry *entry) {
-    return ((SaGetRawResourceFn)engine.get_raw_resource)(manager, &material_type, &entry->name);
+    return ((MechGetRawResourceFn)engine.get_raw_resource)(manager, &material_type, &entry->name);
 }
 
-static int material_finalizer(SaResourceLookupFn *out, void **user, char *error, size_t cap) {
+static int material_finalizer(MechResourceLookupFn *out, void **user, char *error, size_t cap) {
     uint8_t *record;
-    if (!sa_find_resource_type_record(&engine, material_type, "material", &record, error, cap)) return 0;
+    if (!dtintutils_resource_find_type_record(
+            engine.resource_manager_slot, &engine.type_layout, material_type, "material", &record, error, cap)) return 0;
     const uint8_t *callback, *destructor;
     if (engine.type_layout.record_size < 0x30) return 0;
     memcpy(&destructor, record + 0x28, sizeof(destructor));
@@ -404,16 +443,16 @@ static int material_finalizer(SaResourceLookupFn *out, void **user, char *error,
         memcpy(&displacement, callback + sizeof(thunk), sizeof(displacement));
         uint8_t *binder = (uint8_t *)((uintptr_t)callback + sizeof(thunk) + 4 + (intptr_t)displacement);
         if (dtintutils_is_executable_address(&image, binder) && dtintutils_is_readable_range(binder, 0x100)) {
-            const SaFunction shape = { .start = binder, .size = 0x100 };
+            const DtIntUtilsFunction shape = { .start = binder, .size = 0x100 };
             if (exact_count(&shape, "4C 8B F1 48 8B 59 08 4C 8B FA", 1, NULL) &&
                 exact_count(&shape, "49 BC DF DE 6A 87 97 B4 C0 EA", 1, NULL)) {
                 if (!material_destructor) material_destructor = destructor;
-                *out = (SaResourceLookupFn)callback;
+                *out = (MechResourceLookupFn)callback;
                 return 1;
             }
         }
     }
-    sa_set_error(error, cap, "Private dozer material dependency finalizer differs from the verified build");
+    mech_set_error(error, cap, "Private dozer material dependency finalizer differs from the verified build");
     return 0;
 }
 
@@ -432,116 +471,94 @@ static int setup_carrier(void) {
         carrier + sizeof(prefix) - 1, (int)(sizeof(carrier) - (sizeof(prefix) - 1)), NULL, NULL) > 0;
 }
 
-static int executable_memory(const void *address) {
-    MEMORY_BASIC_INFORMATION page;
-    if (!address || VirtualQuery(address, &page, sizeof(page)) != sizeof(page) ||
-        page.State != MEM_COMMIT || (page.Protect & (PAGE_GUARD | PAGE_NOACCESS))) return 0;
-    const DWORD protection = page.Protect & 0xff;
-    return protection == PAGE_EXECUTE || protection == PAGE_EXECUTE_READ ||
-        protection == PAGE_EXECUTE_READWRITE || protection == PAGE_EXECUTE_WRITECOPY;
-}
-
-/* Chain only a verified SimpleAssets detour, never an unknown hook. */
-static int snapshot_queue_entry(const uint8_t *entry, DtIntUtilsPatternByte *expected, size_t capacity, size_t *count) {
-    static const uint8_t retail[] = {0x48,0x8b,0xc4,0x55,0x56};
-    uint8_t snapshot[14];
-    if (!dtintutils_is_readable_range(entry, sizeof(snapshot))) return 0;
-    memcpy(snapshot, entry, sizeof(snapshot));
-    if (memcmp(snapshot, retail, sizeof(retail)) == 0) {
-        /* SimpleAssets must hook first: its absolute jump cannot safely
-         * overwrite our shorter patch. */
-        if (GetModuleHandleW(L"simple-assets-runtime.dll") != NULL) return 0;
-        *count = sizeof(retail);
-    } else {
-        const uint8_t *target;
-        if (snapshot[0] == 0xe9) {
-            int32_t displacement;
-            memcpy(&displacement, snapshot + 1, sizeof(displacement));
-            target = (const uint8_t *)((uintptr_t)entry + 5 + (intptr_t)displacement);
-            *count = 5;
-        } else if (snapshot[0] == 0xff && snapshot[1] == 0x25 &&
-            snapshot[2] == 0 && snapshot[3] == 0 && snapshot[4] == 0 && snapshot[5] == 0) {
-            target = entry;
-            *count = sizeof(snapshot);
-        } else {
-            return 0;
-        }
-        if (!executable_memory(target)) return 0;
-        if (target == entry || (dtintutils_is_readable_range(target, 6) && target[0] == 0xff && target[1] == 0x25)) {
-            uint8_t jump[6];
-            if (target == entry) memcpy(jump, snapshot, sizeof(jump));
-            else memcpy(jump, target, sizeof(jump));
-            int32_t displacement;
-            memcpy(&displacement, jump + 2, sizeof(displacement));
-            const void *slot = (const void *)((uintptr_t)target + 6 + (intptr_t)displacement);
-            if (!dtintutils_is_readable_range(slot, sizeof(target))) return 0;
-            memcpy(&target, slot, sizeof(target));
-        }
-        HMODULE module;
-        wchar_t path[4096];
-        if (!executable_memory(target) || !GetModuleHandleExW(
-                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                (const wchar_t *)target, &module)) return 0;
-        DWORD length = GetModuleFileNameW(module, path, sizeof(path) / sizeof(*path));
-        if (length == 0 || length >= sizeof(path) / sizeof(*path)) return 0;
-        const wchar_t *name = wcsrchr(path, L'\\');
-        if (!name || _wcsicmp(name + 1, L"simple-assets-runtime.dll") != 0 ||
-            !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-                (const wchar_t *)target, &module)) return 0;
-    }
-    if (*count > capacity) return 0;
-    for (size_t i = 0; i < *count; ++i) expected[i] = (DtIntUtilsPatternByte){snapshot[i], 0};
-    return 1;
-}
-
 int mech_unit_engine_initialize(char *error, size_t cap) {
     if (initialized) return 1;
-    enum { LOAD, RAW, QUEUE, READ, TRANSFER, REGISTRATION, LOOKUP, CAPTURE, UNLOAD, FLUSH, COUNT };
+    enum { LOAD, RAW, QUEUE, READ, TRANSFER, REGISTRATION, LOOKUP, CAPTURE, UNLOAD, FLUSH, DISPATCH, FLUSH_PRIO, COUNT };
     static const char *const anchors[COUNT] = {
         "stingray::ResourceManager::load", "stingray::ResourceManager::get_raw_resource", "queue_request", "queue_read",
         "stingray::ResourceLoader::input_thread_transfer_request_to_callback_thread", "slug_album",
         "stingray::ResourceManager::resource_lookup", "stingray::ResourceLoader::callback_thread_process_request",
-        "stingray::ResourceManager::unload", "ResourceManager::flush"
+        "stingray::ResourceManager::unload", "ResourceManager::flush",
+        "stingray::ResourceLoader::callback_thread_get_request", "ResourceManager::flush(prio)"
     };
-    SaFunction f[COUNT];
-    SaTypeLayout alternate;
+    static const DtIntUtilsPatternByte beta_queue_entry[] = {
+        {0x48,0},{0x8b,0},{0xc4,0},{0x55,0},{0x41,0},{0x56,0},
+        {0x48,0},{0x8d,0},{0xa8,0},{0x58,0},{0xfe,0},{0xff,0},{0xff,0},
+        {0x48,0},{0x81,0},{0xec,0},{0x98,0},{0x02,0},{0x00,0},{0x00,0},
+    };
+    static const DtIntUtilsPatternByte beta_get_raw_entry[] = {
+        {0x48,0},{0x89,0},{0x5c,0},{0x24,0},{0x08,0},
+        {0x48,0},{0x89,0},{0x6c,0},{0x24,0},{0x10,0},
+        {0x48,0},{0x89,0},{0x74,0},{0x24,0},{0x18,0},
+    };
+    static const DtIntUtilsPatternByte capture_entry[] = {
+        {0x48,0},{0x8b,0},{0xc4,0},{0x4c,0},{0x89,0},{0x40,0},{0x18,0},
+    };
+    DtIntUtilsFunction f[COUNT], queue_body, capture_body, raw_body;
+    DtIntUtilsResourceTypeLayout alternate;
     const uint8_t *type_lookup, *raw_type_lookup, *push;
+    DtIntUtilsEntrySnapshot queue_snapshot, capture_snapshot, raw_snapshot;
     if (!dtintutils_module_init_current(&image, error, cap) ||
-        !dtintutils_find_unique_functions_by_exact_strings(&image, anchors, f, COUNT, error, cap) ||
-        !sa_analyze_type_layout(&image, &f[LOAD], &engine.type_layout, &type_lookup, error, cap) ||
-        !sa_analyze_type_layout(&image, &f[RAW], &alternate, &raw_type_lookup, error, cap) ||
-        !sa_analyze_resource_lookup_shape(&f[LOOKUP], &engine.type_layout, &engine.resource_lookup_user_data_offset,
+        !dtintutils_find_unique_functions_by_exact_strings(&image, anchors, f, COUNT, error, cap)) return 0;
+    if (!dtintutils_hook_snapshot_entry(
+            f[QUEUE].start, f[QUEUE].size, beta_queue_entry, ARRAYSIZE(beta_queue_entry), &queue_snapshot) ||
+        !dtintutils_function_body_after_snapshot(&f[QUEUE], &queue_snapshot, &queue_body)) {
+        mech_set_error(error, cap, "queue_request has neither the verified entry nor a recognized chainable detour with an intact tail");
+        return 0;
+    }
+    if (!dtintutils_hook_snapshot_entry(
+            f[CAPTURE].start, f[CAPTURE].size, capture_entry, ARRAYSIZE(capture_entry), &capture_snapshot) ||
+        !dtintutils_function_body_after_snapshot(&f[CAPTURE], &capture_snapshot, &capture_body)) {
+        mech_set_error(error, cap, "callback_thread_process_request has neither the verified entry nor a recognized chainable detour");
+        return 0;
+    }
+    if (!dtintutils_hook_snapshot_entry(
+            f[RAW].start, f[RAW].size, beta_get_raw_entry, ARRAYSIZE(beta_get_raw_entry), &raw_snapshot) ||
+        !dtintutils_function_body_after_snapshot(&f[RAW], &raw_snapshot, &raw_body)) {
+        mech_set_error(error, cap, "get_raw_resource has neither the verified entry nor a recognized chainable detour");
+        return 0;
+    }
+    if (!dtintutils_resource_analyze_type_layout(&image, &f[LOAD], &engine.type_layout, &type_lookup, error, cap) ||
+        !dtintutils_resource_analyze_type_layout(&image, &raw_body, &alternate, &raw_type_lookup, error, cap) ||
+        !dtintutils_resource_analyze_lookup_shape(&f[LOOKUP], &engine.type_layout, &engine.resource_lookup_user_data_offset,
             &engine.resource_lookup_callback_offset, error, cap) ||
-        !sa_locate_resource_manager_slot(&image, &f[REGISTRATION], &engine.resource_manager_slot, error, cap) ||
-        !sa_locate_queue_push(&image, &f[QUEUE], &f[TRANSFER], &push, &engine.queue_request_size, error, cap) ||
-        !sa_validate_queue_read_shape(&f[READ], engine.queue_request_size, &engine.queue_shape, error, cap) ||
-        !sa_analyze_input_queue_offset(&f[QUEUE], push, &engine.queue_shape.input_queue_offset, error, cap) ||
-        !sa_analyze_stream_location_shape(&f[QUEUE], &f[CAPTURE], engine.queue_request_size,
+        !dtintutils_resource_locate_manager_slot(&image, &f[REGISTRATION], &engine.resource_manager_slot, error, cap) ||
+        !dtintutils_resource_locate_queue_push(&image, &queue_body, &f[TRANSFER], &push, &engine.queue_request_size, error, cap) ||
+        !dtintutils_resource_validate_queue_read_shape(&f[READ], engine.queue_request_size, &engine.queue_shape, error, cap) ||
+        !dtintutils_resource_analyze_input_queue_offset(&queue_body, push, &engine.queue_shape.input_queue_offset, error, cap) ||
+        !dtintutils_resource_analyze_stream_location_shape(&queue_body, &capture_body, engine.queue_request_size,
             &engine.stream_request_shape, error, cap)) return 0;
     const char *mismatch = NULL;
     if (type_lookup != raw_type_lookup || memcmp(&engine.type_layout, &alternate, sizeof(alternate)) != 0)
         mismatch = "load and get_raw_resource do not agree on the ResourceManager type table";
-    else if (!verify_queue_dispatch(&f[QUEUE], &f[READ]))
+    else if (!mech_verify_beta_queue_layout(&engine.queue_shape, engine.queue_request_size) ||
+             engine.type_layout.type_count_offset != 0xa0 || engine.type_layout.type_data_offset != 0xa8 ||
+             engine.type_layout.record_size != 0xd8)
+        mismatch = "loader and ResourceManager field layout differs from the verified test build";
+    else if (!verify_queue_dispatch(&queue_body, &f[READ]))
         mismatch = "queue_request does not expose its verified I/O branch and queue_read calls";
-    else if (!verify_capture(&f[CAPTURE]))
+    else if (!verify_capture(&capture_body))
         mismatch = "loader callback does not expose the verified request/stream fields";
-    else if (!verify_cancel_and_close(&f[QUEUE], &f[TRANSFER]))
+    else if (!verify_cancel_and_close(&queue_body, &f[TRANSFER], &f[DISPATCH], &f[CAPTURE]))
         mismatch = "loader request cancellation or I/O close shape differs from the verified build";
-    else if (!verify_lifecycle(&f[LOAD], &f[RAW], &f[UNLOAD], &f[FLUSH], push))
+    else if (!verify_lifecycle(&f[LOAD], &raw_body, &f[UNLOAD], &f[FLUSH], &f[FLUSH_PRIO], push))
         mismatch = "ResourceManager load/unload/flush do not match the verified lifecycle shapes";
     else if (!setup_carrier())
         mismatch = "could not derive the installation-relative dozer I/O carrier";
     if (mismatch) {
-        sa_set_error(error, cap, "%s", mismatch);
+        mech_set_error(error, cap, "%s", mismatch);
         return 0;
     }
-    unit_type = sa_resource_hash("unit", 4);
-    units[MECH_DOZER_ROOT].name = sa_resource_hash(MECH_DOZER_RESOURCE, sizeof(MECH_DOZER_RESOURCE) - 1);
-    units[MECH_DOZER_ARM].name = sa_resource_hash(MECH_DOZER_ARM_RESOURCE, sizeof(MECH_DOZER_ARM_RESOURCE) - 1);
-    material_type = sa_resource_hash("material", 8);
-    SaResourceLookupFn finalize_material;
+    unit_type = dtintutils_stingray_hash64("unit", 4);
+    units[MECH_UNIT_DOZER_ROOT].name = dtintutils_stingray_hash64(MECH_DOZER_RESOURCE, sizeof(MECH_DOZER_RESOURCE) - 1);
+    units[MECH_UNIT_DOZER_ARM].name = dtintutils_stingray_hash64(MECH_DOZER_ARM_RESOURCE, sizeof(MECH_DOZER_ARM_RESOURCE) - 1);
+    units[MECH_UNIT_DEMOLISHER_ROOT].name = dtintutils_stingray_hash64(MECH_DEMOLISHER_RESOURCE, sizeof(MECH_DEMOLISHER_RESOURCE) - 1);
+    units[MECH_UNIT_CHIMERA_ROOT].name = dtintutils_stingray_hash64(MECH_CHIMERA_RESOURCE, sizeof(MECH_CHIMERA_RESOURCE) - 1);
+    material_type = dtintutils_stingray_hash64("material", 8);
+    MechResourceLookupFn finalize_material;
     void *finalize_user;
-    if (!sa_validate_resource_type(&engine, unit_type, "unit", error, cap) ||
+    if (!dtintutils_resource_validate_type(
+            engine.resource_manager_slot, &engine.type_layout, unit_type, "unit", error, cap) ||
         !material_finalizer(&finalize_material, &finalize_user, error, cap)) return 0;
     engine.load = f[LOAD].start;
     engine.get_raw_resource = f[RAW].start;
@@ -551,59 +568,58 @@ int mech_unit_engine_initialize(char *error, size_t cap) {
     HMODULE pin;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             (const wchar_t *)(uintptr_t)&capture_original, &pin)) {
-        sa_set_error(error, cap, "Could not pin the dozer runtime module for its process-lifetime hooks");
+        mech_set_error(error, cap, "Could not pin the dozer runtime module for its process-lifetime hooks");
         return 0;
     }
-    DtIntUtilsPatternByte queue_entry[14];
-    size_t queue_entry_size;
-    if (!snapshot_queue_entry(f[QUEUE].start, queue_entry, SA_ARRAY_COUNT(queue_entry), &queue_entry_size)) {
-        sa_set_error(error, cap, "queue_request has neither the validated retail entry nor a recognized SimpleAssets detour");
-        return 0;
-    }
-    static const DtIntUtilsPatternByte capture_entry[] = { {0x48,0},{0x8b,0},{0xc4,0},{0x4c,0},{0x89,0},{0x40,0},{0x18,0} };
-    const DtIntUtilsHookRequest hooks[] = {
-        { &queue_hook, f[QUEUE].start, (void *)queue_derived, queue_entry, queue_entry_size },
-        { &capture_hook, f[CAPTURE].start, (void *)capture_original, capture_entry, sizeof(capture_entry)/sizeof(*capture_entry) }
+    const DtIntUtilsHookRequest hooks[2] = {
+        { &capture_hook, f[CAPTURE].start, (void *)capture_original, capture_snapshot.expected, capture_snapshot.expected_size },
+        { &queue_hook, f[QUEUE].start, (void *)queue_derived, queue_snapshot.expected, queue_snapshot.expected_size },
     };
-    if (!dtintutils_hooks_install(hooks, sizeof(hooks)/sizeof(*hooks), error, cap)) return 0;
+    if (!dtintutils_hooks_install_chainable(hooks, ARRAYSIZE(hooks), error, cap)) return 0;
     initialized = 1;
     return 1;
 }
 
-int mech_unit_engine_source(MechUnitSource *source) {
-    if (!source || InterlockedCompareExchange(&capture_state, 0, 0) != 2) return 0;
-    *source = cached_source;
+int mech_unit_engine_source(MechSourceSlot slot, MechUnitSource *source) {
+    if (slot < 0 || slot >= MECH_SOURCE_COUNT || !source || InterlockedCompareExchange(&capture_states[slot], 0, 0) != 2) return 0;
+    *source = cached_sources[slot];
     return 1;
 }
 
-static const char *unit_label(MechDozerUnit which) {
-    return which == MECH_DOZER_ARM ? "arm" : "root";
+static const char *unit_label(MechDerivedUnit which) {
+    static const char *const labels[MECH_DERIVED_UNIT_COUNT] = {
+        [MECH_UNIT_DOZER_ARM] = "dozer arm",
+        [MECH_UNIT_DOZER_ROOT] = "dozer root",
+        [MECH_UNIT_DEMOLISHER_ROOT] = "demolisher root",
+        [MECH_UNIT_CHIMERA_ROOT] = "chimera root",
+    };
+    return (which >= 0 && which < MECH_DERIVED_UNIT_COUNT) ? labels[which] : "unknown";
 }
 
-static void *owned_manager(const MechDozerPublication *unit, char *error, size_t cap) {
+static void *owned_manager(const MechDerivedPublication *unit, char *error, size_t cap) {
     void *manager = current_manager(error, cap);
     if (manager && manager == unit->manager) return manager;
-    sa_set_error(error, cap, "ResourceManager changed or became unavailable during the dozer unit lease");
+    mech_set_error(error, cap, "ResourceManager changed or became unavailable during the derived unit lease");
     return NULL;
 }
 
-int mech_unit_engine_submit(MechDozerUnit which, const uint8_t *data, size_t size, char *error, size_t cap) {
-    MechDozerPublication *unit = &units[which];
+int mech_unit_engine_submit(MechDerivedUnit which, const uint8_t *data, size_t size, int require_materials, char *error, size_t cap) {
+    MechDerivedPublication *unit = &units[which];
     if (unit->quarantined) {
-        sa_set_error(error, cap, "Derived dozer %s unit name is quarantined after engine admission; restart the game", unit_label(which));
+        mech_set_error(error, cap, "Derived %s unit name is quarantined after engine admission; restart the game", unit_label(which));
         return 0;
     }
     if (!initialized || !data || size == 0 || size > UINT32_MAX || InterlockedCompareExchange(&unit->phase, 0, 0) != 0) {
-        sa_set_error(error, cap, "Derived dozer %s unit publisher is unavailable or already occupied", unit_label(which));
+        mech_set_error(error, cap, "Derived %s unit publisher is unavailable or already occupied", unit_label(which));
         return 0;
     }
     void *manager = current_manager(error, cap);
-    if (!manager || material_manager != manager) {
-        sa_set_error(error, cap, "Derived dozer %s unit does not share the material lease's ResourceManager", unit_label(which));
+    if (!manager || (require_materials && material_manager != manager)) {
+        mech_set_error(error, cap, "Derived %s unit does not share the material lease's ResourceManager", unit_label(which));
         return 0;
     }
     if (raw_lookup(manager, unit)) {
-        sa_set_error(error, cap, "The derived dozer %s unit name is already occupied", unit_label(which));
+        mech_set_error(error, cap, "The derived %s unit name is already occupied", unit_label(which));
         return 0;
     }
     unit->manager = manager;
@@ -611,15 +627,24 @@ int mech_unit_engine_submit(MechDozerUnit which, const uint8_t *data, size_t siz
     unit->data = data;
     unit->size = size;
     InterlockedExchange(&unit->phase, 1);
-    ((SaLoadFn)engine.load)(manager, (uint32_t)(unit->name >> 32), &unit_type, &unit->name, NULL, 0, 0);
+    ((MechLoadFn)engine.load)(manager, (uint32_t)(unit->name >> 32), &unit_type, &unit->name, NULL, 0, 0);
     return 1;
 }
 
-int mech_unit_engine_ready(MechDozerUnit which, char *error, size_t cap) {
-    MechDozerPublication *unit = &units[which];
+static int read_unit_refs(const void *raw, uint32_t *refs, char *error, size_t cap) {
+    if (!dtintutils_is_readable_range(raw, sizeof(*refs))) {
+        mech_set_error(error, cap, "Derived unit reference counter is unavailable");
+        return 0;
+    }
+    memcpy(refs, raw, sizeof(*refs));
+    return 1;
+}
+
+int mech_unit_engine_ready(MechDerivedUnit which, char *error, size_t cap) {
+    MechDerivedPublication *unit = &units[which];
     LONG phase = InterlockedCompareExchange(&unit->phase, 0, 0);
     if (phase < 0) {
-        sa_set_error(error, cap, "Derived dozer %s unit: %s", unit_label(which),
+        mech_set_error(error, cap, "Derived %s unit: %s", unit_label(which),
             unit->read_failure ? unit->read_failure : "queue read failed");
         return -1;
     }
@@ -631,27 +656,27 @@ int mech_unit_engine_ready(MechDozerUnit which, char *error, size_t cap) {
     if (!raw) return 0;
     unit->raw = raw;
     uint8_t *record;
-    if (!sa_find_resource_type_record(&engine, unit_type, "unit", &record, error, cap)) return -1;
+    if (!dtintutils_resource_find_type_record(
+            engine.resource_manager_slot, &engine.type_layout, unit_type, "unit", &record, error, cap)) return -1;
     void *callback, *user;
     memcpy(&callback, record + engine.resource_lookup_callback_offset, sizeof(callback));
     memcpy(&user, record + engine.resource_lookup_user_data_offset, sizeof(user));
     if (callback) {
         if (!dtintutils_is_executable_address(&image, callback)) {
-            sa_set_error(error, cap, "Derived dozer %s load finalizer is not executable", unit_label(which));
+            mech_set_error(error, cap, "Derived %s load finalizer is not executable", unit_label(which));
             return -1;
         }
-        ((SaResourceLookupFn)callback)(user, raw, manager);
+        ((MechResourceLookupFn)callback)(user, raw, manager);
     }
+    uint32_t refs = 0;
+    if (!read_unit_refs(raw, &refs, error, cap) || refs > 1) {
+        if (refs > 1) {
+            mech_set_error(error, cap, "Unexpected initial reference count %u for derived %s unit", refs, unit_label(which));
+        }
+        return -1;
+    }
+    unit->baseline_refs = refs;
     unit->finalized = 1;
-    return 1;
-}
-
-static int read_unit_refs(const void *raw, uint32_t *refs, char *error, size_t cap) {
-    if (!dtintutils_is_readable_range(raw, sizeof(*refs))) {
-        sa_set_error(error, cap, "Derived dozer unit reference counter is unavailable");
-        return 0;
-    }
-    memcpy(refs, raw, sizeof(*refs));
     return 1;
 }
 
@@ -665,8 +690,8 @@ static int drain_admission(void *manager, int *drained, LONG phase) {
     return 1;
 }
 
-int mech_unit_engine_drop(MechDozerUnit which, char *error, size_t cap) {
-    MechDozerPublication *unit = &units[which];
+int mech_unit_engine_drop(MechDerivedUnit which, char *error, size_t cap) {
+    MechDerivedPublication *unit = &units[which];
     LONG phase = InterlockedCompareExchange(&unit->phase, 0, 0);
     if (phase == 0) return 1;
     void *manager = owned_manager(unit, error, cap);
@@ -684,13 +709,14 @@ int mech_unit_engine_drop(MechDozerUnit which, char *error, size_t cap) {
             unit->quarantined = 1;
         } else {
             if (phase != 2 || !raw || (unit->raw && raw != unit->raw)) {
-                sa_set_error(error, cap, "Cannot prove ownership of the derived dozer %s unit; keeping the rig lease", unit_label(which));
+                mech_set_error(error, cap, "Cannot prove ownership of the derived dozer %s unit; keeping the rig lease", unit_label(which));
                 return -1;
             }
             uint32_t refs;
             if (!read_unit_refs(raw, &refs, error, cap)) return -1;
-            if (refs != 1) {
-                sa_set_error(error, cap, "Destroy all dozer %s instances before release (reference count %u)", unit_label(which), refs);
+            if (refs != unit->baseline_refs) {
+                mech_set_error(error, cap, "Destroy all %s instances before release (reference count %u, expected %u)",
+                    unit_label(which), refs, unit->baseline_refs);
                 return -1;
             }
             unit->raw = raw;
@@ -706,7 +732,7 @@ int mech_unit_engine_drop(MechDozerUnit which, char *error, size_t cap) {
             unit->unload_drained = 1;
         }
         if (raw_lookup(manager, unit)) {
-            sa_set_error(error, cap, "ResourceManager still reports the derived dozer %s unit after unload and drain", unit_label(which));
+            mech_set_error(error, cap, "ResourceManager still reports the derived dozer %s unit after unload and drain", unit_label(which));
             return -1;
         }
     }
@@ -727,7 +753,7 @@ static void finish_material_admission(void *raw) {
 
 int mech_unit_engine_material_poll(const MechUnitMaterialPack *pack, char *error, size_t cap) {
     if (!initialized || !pack->count) {
-        sa_set_error(error, cap, "Private dozer material pack is not prepared");
+        mech_set_error(error, cap, "Private dozer material pack is not prepared");
         return -1;
     }
     void *manager = current_manager(error, cap);
@@ -736,7 +762,7 @@ int mech_unit_engine_material_poll(const MechUnitMaterialPack *pack, char *error
         for (uint32_t i = 0; i < pack->count; ++i) {
             const MechUnitMaterialEntry *entry = &pack->entries[i];
             if (entry->name == material_quarantined || material_lookup(manager, entry)) {
-                sa_set_error(error, cap, "Private dozer material %016llx is already present or quarantined; restart the game before retrying",
+                mech_set_error(error, cap, "Private dozer material %016llx is already present or quarantined; restart the game before retrying",
                     (unsigned long long)entry->name);
                 return -1;
             }
@@ -744,13 +770,13 @@ int mech_unit_engine_material_poll(const MechUnitMaterialPack *pack, char *error
         material_manager = manager;
     }
     if (manager != material_manager) {
-        sa_set_error(error, cap, "ResourceManager changed during the private dozer material lease");
+        mech_set_error(error, cap, "ResourceManager changed during the private dozer material lease");
         return -1;
     }
     if (material_pending) {
         const LONG phase = InterlockedCompareExchange(&material_publication, 0, 0);
         if (phase < 0) {
-            sa_set_error(error, cap, "Private dozer material %016llx: %s",
+            mech_set_error(error, cap, "Private dozer material %016llx: %s",
                 (unsigned long long)material_pending->name,
                 material_read_failure ? material_read_failure : "queue read failed");
             return -1; /* Release still owns and drains this admission. */
@@ -762,7 +788,7 @@ int mech_unit_engine_material_poll(const MechUnitMaterialPack *pack, char *error
         void *raw = material_lookup(manager, material_pending);
         if (!raw) return 0;
         finish_material_admission(raw);
-        SaResourceLookupFn callback;
+        MechResourceLookupFn callback;
         void *user;
         if (!material_finalizer(&callback, &user, error, cap)) return -1;
         callback(user, raw, manager);
@@ -770,14 +796,14 @@ int mech_unit_engine_material_poll(const MechUnitMaterialPack *pack, char *error
     if (materials_loaded == pack->count) return 1;
     const MechUnitMaterialEntry *entry = &pack->entries[materials_loaded];
     if (material_lookup(manager, entry)) {
-        sa_set_error(error, cap, "Private dozer material %016llx became occupied before load", (unsigned long long)entry->name);
+        mech_set_error(error, cap, "Private dozer material %016llx became occupied before load", (unsigned long long)entry->name);
         return -1;
     }
     material_pending = entry;
     material_read_failure = NULL;
     InterlockedExchange64(&material_request_name, (LONG64)entry->name);
     InterlockedExchange(&material_publication, 1);
-    ((SaLoadFn)engine.load)(manager, (uint32_t)(entry->name >> 32), &material_type, &entry->name, NULL, 0, 0);
+    ((MechLoadFn)engine.load)(manager, (uint32_t)(entry->name >> 32), &material_type, &entry->name, NULL, 0, 0);
     return 0;
 }
 
@@ -785,7 +811,7 @@ int mech_unit_engine_material_drop(const MechUnitMaterialPack *pack, char *error
     if (!material_manager) return 1;
     void *manager = current_manager(error, cap);
     if (manager != material_manager) {
-        sa_set_error(error, cap, "ResourceManager unavailable or changed; cannot retire private dozer materials");
+        mech_set_error(error, cap, "ResourceManager unavailable or changed; cannot retire private dozer materials");
         return -1;
     }
     if (material_pending) {
@@ -802,7 +828,7 @@ int mech_unit_engine_material_drop(const MechUnitMaterialPack *pack, char *error
              * Never pass a missing raw object to native unload. */
             material_quarantined = entry->name;
         } else if (phase != 2 || !raw) {
-            sa_set_error(error, cap, "Cannot prove admission of private dozer material %016llx; keeping pack and dependencies",
+            mech_set_error(error, cap, "Cannot prove admission of private dozer material %016llx; keeping pack and dependencies",
                 (unsigned long long)entry->name);
             return -1;
         }
@@ -814,7 +840,7 @@ int mech_unit_engine_material_drop(const MechUnitMaterialPack *pack, char *error
         const MechUnitMaterialEntry *entry = &pack->entries[index];
         if (InterlockedCompareExchange(&material_retirement, 0, 0) == 0) {
             if (material_lookup(manager, entry) != material_raw[index]) {
-                sa_set_error(error, cap, "Private dozer material %016llx ownership changed before release", (unsigned long long)entry->name);
+                mech_set_error(error, cap, "Private dozer material %016llx ownership changed before release", (unsigned long long)entry->name);
                 return -1;
             }
             material_retirement_raw = material_raw[index];
@@ -830,7 +856,7 @@ int mech_unit_engine_material_drop(const MechUnitMaterialPack *pack, char *error
         /* Raw absence alone can precede deferred destruction. The callback
          * must have returned for this exact type/name/raw/dtor as well. */
         if (material_lookup(manager, entry) || InterlockedCompareExchange(&material_retirement, 0, 0) != 2) {
-            sa_set_error(error, cap, "Private dozer material %016llx retirement is unconfirmed; keeping pack and dependencies",
+            mech_set_error(error, cap, "Private dozer material %016llx retirement is unconfirmed; keeping pack and dependencies",
                 (unsigned long long)entry->name);
             return -1;
         }

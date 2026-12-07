@@ -10,54 +10,20 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "dtintutils.h"
+#include "dtintutils_resource.h"
 
 #define SA_ARRAY_COUNT(values) (sizeof(values) / sizeof((values)[0]))
 
 #define SA_MAX_STREAM_PATH 4096
-#define SA_STREAM_IDENTITY_SIZE 23
+#define SA_STREAM_IDENTITY_SIZE DTINTUTILS_RESOURCE_MIN_STREAM_PATH_SIZE
 
 typedef DtIntUtilsModule SaImage;
 typedef DtIntUtilsFunction SaFunction;
-
-typedef struct {
-    uint32_t type_count_offset;
-    uint32_t type_data_offset;
-    uint32_t record_size;
-} SaTypeLayout;
-
-typedef struct {
-    uint32_t package_id_offset;
-    uint32_t type_hash_offset;
-    uint32_t name_hash_offset;
-    uint32_t data_offset;
-    uint32_t size_offset;
-    uint32_t handle_offset;
-    uint32_t io_loader_offset;
-    uint32_t input_queue_offset;
-    uint32_t worker_allocate_slot;
-    uint32_t io_open_slot;
-    uint32_t io_size_slot;
-} SaQueueReadShape;
-
-typedef struct {
-    uint32_t flag_offset;
-    uint32_t location_offset;
-    uint32_t path_size;
-    uint32_t range_offset;
-    uint32_t location_size;
-} SaStreamRequestShape;
-
-typedef struct {
-    const uint8_t *helper;
-    void **file_system_slot;
-    uint32_t loader_offset;
-    uint32_t loader_subobject_offset;
-    uint32_t file_open_mode;
-    uint32_t path_size;
-    uint32_t range_offset;
-    uint32_t handle_offset;
-} SaOpenStreamShape;
+typedef DtIntUtilsResourceTypeLayout SaTypeLayout;
+typedef DtIntUtilsResourceQueueReadShape SaQueueReadShape;
+typedef DtIntUtilsResourceStreamRequestShape SaStreamRequestShape;
+typedef DtIntUtilsResourceOpenStreamShape SaOpenStreamShape;
+typedef DtIntUtilsResourceWorkerAllocation SaWorkerAllocation;
 
 typedef struct {
     uint8_t *load;
@@ -80,19 +46,11 @@ typedef struct {
     SaStreamRequestShape stream_request_shape;
 } SaEngineApi;
 
-typedef struct {
-    void *data;
-    /* queue_read reserves 0x20 bytes for this allocator result and consumes the first pointer. */
-    uint64_t opaque[3];
-} SaWorkerAllocation;
-
-_Static_assert(sizeof(SaWorkerAllocation) == 0x20, "worker allocation result ABI changed");
-
 typedef void (*SaLoadFn)(void *, uint32_t, const uint64_t *, const uint64_t *, void *, uint8_t, uint8_t);
 typedef void *(*SaGetRawResourceFn)(void *, const uint64_t *, const uint64_t *);
 typedef void *(*SaOpenStreamFn)(void *, void *, const uint64_t *, const uint64_t *, uint32_t);
 typedef int (*SaFileOpenFn)(void *, uint8_t, void *, void *);
-typedef uint64_t (*SaQueueRequestFn)(void *, void *);
+typedef uint32_t (*SaQueueRequestFn)(void *, void *);
 typedef void (*SaQueuePushFn)(void *, const void *);
 typedef void (*SaWorkerAllocateFn)(void *, SaWorkerAllocation *, uint64_t, uint64_t);
 typedef uint64_t (*SaIoOpenFn)(void *, const char *, uint64_t, uint64_t, uint32_t, void *, uint8_t);
@@ -107,22 +65,6 @@ void sa_set_error(char *buffer, size_t buffer_size, const char *format, ...);
 uint64_t sa_resource_hash(const void *data, size_t size);
 int sa_ensure_resource_runtime(char *error, size_t error_size);
 
-int sa_analyze_type_layout(
-    const SaImage *image,
-    const SaFunction *function,
-    SaTypeLayout *layout,
-    const uint8_t **lookup_helper,
-    char *error,
-    size_t error_size
-);
-int sa_analyze_resource_lookup_shape(
-    const SaFunction *function,
-    const SaTypeLayout *layout,
-    uint32_t *user_data_offset,
-    uint32_t *callback_offset,
-    char *error,
-    size_t error_size
-);
 int sa_finalize_external_resource(
     uint64_t type_hash,
     void *raw_resource,
@@ -138,53 +80,18 @@ int sa_replace_resource(
     size_t error_size
 );
 
-int sa_locate_queue_push(
-    const SaImage *image,
-    const SaFunction *queue_request,
-    const SaFunction *input_transfer,
-    const uint8_t **queue_push,
-    uint32_t *request_size,
-    char *error,
-    size_t error_size
-);
-int sa_analyze_input_queue_offset(
-    const SaFunction *queue_request,
-    const uint8_t *queue_push,
-    uint32_t *input_queue_offset,
-    char *error,
-    size_t error_size
-);
-int sa_validate_queue_read_shape(
-    const SaFunction *queue_read,
-    uint32_t request_size,
-    SaQueueReadShape *shape,
-    char *error,
-    size_t error_size
-);
-int sa_analyze_stream_location_shape(
-    const SaFunction *queue_request,
-    const SaFunction *callback_process,
-    uint32_t request_size,
-    SaStreamRequestShape *shape,
-    char *error,
-    size_t error_size
-);
+enum {
+    SA_BETA_QUEUE_ENTRY_SIZE = 20,
+    SA_BETA_GET_RAW_ENTRY_SIZE = 15,
+    SA_BETA_CALLBACK_ENTRY_SIZE = 7,
+    SA_BETA_REQUEST_CONTEXT = 0x18,
+    SA_BETA_REQUEST_CANCELLED = 0x84,
+};
+extern const DtIntUtilsPatternByte sa_beta_queue_entry[SA_BETA_QUEUE_ENTRY_SIZE];
+extern const DtIntUtilsPatternByte sa_beta_get_raw_entry[SA_BETA_GET_RAW_ENTRY_SIZE];
+extern const DtIntUtilsPatternByte sa_beta_callback_entry[SA_BETA_CALLBACK_ENTRY_SIZE];
 int sa_make_bundle_relative_path(const char *absolute_path, char *relative_path, size_t capacity);
-uint64_t sa_queue_request_hook(void *worker, void *request);
-int sa_analyze_path_join_call(
-    const SaImage *image,
-    const SaFunction *function,
-    const uint8_t **target,
-    char *error,
-    size_t error_size
-);
-int sa_analyze_open_stream(
-    const SaImage *image,
-    const SaFunction *function,
-    SaOpenStreamShape *shape,
-    char *error,
-    size_t error_size
-);
+uint32_t sa_queue_request_hook(void *worker, void *request);
 int sa_validate_resource_data(
     const char *resource_type,
     const void *data,
@@ -210,29 +117,6 @@ int sa_load_external_resource(
     uint64_t stream_range,
     char *error_buffer,
     size_t error_buffer_size
-);
-
-int sa_locate_resource_manager_slot(
-    const SaImage *image,
-    const SaFunction *registration_function,
-    void ***slot,
-    char *error,
-    size_t error_size
-);
-int sa_validate_resource_type(
-    const SaEngineApi *engine,
-    uint64_t type_hash,
-    const char *type_name,
-    char *error,
-    size_t error_size
-);
-int sa_find_resource_type_record(
-    const SaEngineApi *engine,
-    uint64_t type_hash,
-    const char *type_name,
-    uint8_t **result,
-    char *error,
-    size_t error_size
 );
 
 int sa_find_resource_data(

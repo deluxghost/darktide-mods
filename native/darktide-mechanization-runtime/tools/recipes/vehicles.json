@@ -61,6 +61,50 @@
       },
       "unit_dependencies": "materials"
     },
+    "camera_demolisher": {
+      "package": "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+      "roots": {
+        "wwise_event": [
+          "wwise/events/world/play_tank_mission_engine_loop",
+          "wwise/events/world/play_tank_mission_turret_fire",
+          "wwise/events/world/play_tank_mission_turret_move_start",
+          "wwise/events/world/play_tank_mission_turret_move_stop"
+        ],
+        "particles": [
+          "content/fx/particles/environment/no_mans_land/tank_muzzle_flash"
+        ]
+      }
+    },
+    "demolisher": {
+      "package": "content/levels/transit/missions/mission_km_station",
+      "roots": {
+        "unit": [
+          "@21dac8219c9ec07e"
+        ]
+      },
+      "unit_dependencies": "materials"
+    },
+    "chimera": {
+      "package": "content/levels/operations/no_mans_land/missions/mission_op_no_mans_land",
+      "roots": {
+        "unit": [
+          "@853bdcf7c814dfbb"
+        ]
+      },
+      "unit_dependencies": "materials"
+    },
+    "dozer_arm_audio": {
+      "package": "content/levels/tank_foundry/missions/mission_lm_cooling",
+      "roots": {
+        "wwise_event": [
+          "wwise/events/world/play_door_sliding_big_start",
+          "wwise/events/world/play_door_sliding_big_stop",
+          "wwise/events/world/play_door_sliding_metal_small_02_close_start",
+          "wwise/events/world/play_int_door_airlock_sliding_hit",
+          "wwise/events/world/play_em_construction_hammer_hit"
+        ]
+      }
+    },
     "goliath_truck": {
       "package": "content/levels/expeditions/opportunities/wastes/op_32m_aa_turrent_001/world",
       "roots": {
@@ -102,7 +146,8 @@
         "dozer",
         "barber_both",
         "vehicle_lens",
-        "camera_goliath"
+        "camera_goliath",
+        "dozer_arm_audio"
       ],
       "units": [
         {
@@ -126,6 +171,38 @@
         "header": "dozer_material_recipe.h",
         "lua": "material_recipe.lua"
       }
+    },
+    "demolisher": {
+      "filtered_packages": [
+        "demolisher",
+        "camera_demolisher",
+        "barber_both"
+      ],
+      "units": [
+        {
+          "kind": "tracked",
+          "recipe": "demolisher/chassis.json",
+          "symbol": "mech_demolisher",
+          "header": "demolisher_recipe.h",
+          "lua": "recipe.lua"
+        }
+      ]
+    },
+    "chimera": {
+      "filtered_packages": [
+        "chimera",
+        "camera_demolisher",
+        "barber_both"
+      ],
+      "units": [
+        {
+          "kind": "tracked",
+          "recipe": "chimera/chassis.json",
+          "symbol": "mech_chimera",
+          "header": "chimera_recipe.h",
+          "lua": "recipe.lua"
+        }
+      ]
     }
   }
 }

@@ -120,7 +120,8 @@ struct BinaryConnectionMethods {
     EndpointMessageSizeFunction message_size = nullptr;
     ReliableBufferLeftFunction buffer_left = nullptr;
 };
-using AddLobbyMemberFunction = uint64_t(__fastcall *)(void *, void *, uint16_t);
+// The engine returns success in AL; the upper bits of RAX are unspecified.
+using AddLobbyMemberFunction = uint8_t(__fastcall *)(void *, void *, uint16_t);
 using DestroyLobbyMemberFunction = void(__fastcall *)(void *);
 
 enum class EngineFunctionRole {

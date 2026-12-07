@@ -1,21 +1,39 @@
 local mod = get_mod("SoloPlay")
+local InputDevice = require("scripts/managers/input/input_device")
+local Text = require("scripts/utilities/ui/text")
+local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
+local UISoundEvents = require("scripts/settings/ui/ui_sound_events")
 local SliderPassTemplates = require("scripts/ui/pass_templates/slider_pass_templates")
 local view_settings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/soloplay_mod_view_settings")
 
 local SLIDER_ENDPLATE_WIDTH = 4
 local SLIDER_THUMB_SIZE = 38
+local MODIFIER_PROMPT_WIDTH = 40
+local MODIFIER_VALUE_RIGHT = view_settings.slider_size[1] - view_settings.slider_setting_width - 6
 
 local modifier_slider_template = table.clone(
-	SliderPassTemplates.settings_value_slider(view_settings.slider_size[1], view_settings.slider_size[2], view_settings.slider_setting_width, true)
+	SliderPassTemplates.settings_value_slider(
+		view_settings.slider_size[1],
+		view_settings.slider_size[2],
+		view_settings.slider_setting_width,
+		true
+	)
 )
 for _, pass in ipairs(modifier_slider_template) do
 	if pass.value_id == "text" then
 		pass.style.font_size = 18
 		pass.style.offset[1] = 15
-		pass.style.size[1] = view_settings.slider_size[1] - view_settings.slider_setting_width
+		pass.style.size[1] = 285
+	elseif pass.value_id == "value_text" then
+		pass.style_id = "value_text"
+	elseif pass.style_id == "slider_action_gamepad" then
+		pass.style.horizontal_alignment = "left"
+		pass.style.text_horizontal_alignment = "right"
+		pass.style.size = { MODIFIER_PROMPT_WIDTH, view_settings.slider_size[2] }
+		pass.style.offset = { MODIFIER_VALUE_RIGHT - MODIFIER_PROMPT_WIDTH - 24, 0, 10 }
 	end
 end
-modifier_slider_template[#modifier_slider_template+1] = {
+modifier_slider_template[#modifier_slider_template + 1] = {
 	style_id = "setting_indicator",
 	pass_type = "rect",
 	style = {
@@ -26,7 +44,14 @@ modifier_slider_template[#modifier_slider_template+1] = {
 	},
 }
 
-local slider_init_function = function (parent, widget, entry, callback_name)
+local function update_slider_position(widget)
+	-- Disabled native sliders skip the thumb-position callback.
+	local slider_area_width = widget.style.track_hotspot.size[1] - (SLIDER_ENDPLATE_WIDTH * 2 + SLIDER_THUMB_SIZE)
+	local slider_horizontal_offset = widget.style.slider_track_endplate_left.offset[1] + SLIDER_ENDPLATE_WIDTH
+	widget.content.slider_horizontal_offset = slider_horizontal_offset + widget.content.slider_value * slider_area_width
+end
+
+local slider_init_function = function (parent, widget, entry)
 	local view = parent
 	if parent.__class_name == "ViewElementGrid" then
 		view = parent._parent
@@ -34,8 +59,6 @@ local slider_init_function = function (parent, widget, entry, callback_name)
 	local content = widget.content
 
 	content.entry = entry
-	content.entry.value_width = entry.value_width
-	content.area_length = content.entry.value_width
 	content.step_size = entry.normalized_step_size
 
 	if not entry.normalized_step_size and entry.step_size_value then
@@ -52,9 +75,14 @@ local slider_init_function = function (parent, widget, entry, callback_name)
 	if entry.modifier_name then
 		content.text = view:_get_modifier_display_name(entry.modifier_name, value)
 	end
+	if entry.format_value_function then
+		content.value_text = entry.format_value_function(value)
+	end
+	content.is_gamepad_active = InputDevice.gamepad_active
 
-	content.previous_slider_value = value
-	content.slider_value = value
+	content.slider_value = math.normalize_01(value, entry.min_value, entry.max_value)
+	content.previous_slider_value = content.slider_value
+	update_slider_position(widget)
 
 	entry.pressed_callback = function ()
 		local is_disabled = entry.is_disabled
@@ -72,18 +100,9 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 	end
 	local content = widget.content
 	local entry = content.entry
-	local pass_input = true
 	local is_disabled = entry.disabled or false
 	content.disabled = is_disabled
-
-	if content.entry.modifier_name then
-		local slider_area_width = view_settings.slider_setting_width - (SLIDER_ENDPLATE_WIDTH * 2 + SLIDER_THUMB_SIZE)
-		local header_width = view_settings.slider_size[1] - view_settings.slider_setting_width
-		local slider_horizontal_offset = header_width + SLIDER_ENDPLATE_WIDTH
-
-		local slider_value = content.slider_value or 0
-		content.slider_horizontal_offset = slider_horizontal_offset + slider_value * slider_area_width
-	end
+	content.is_gamepad_active = InputDevice.gamepad_active
 
 	local using_gamepad = not Managers.ui:using_cursor_navigation()
 	local min_value = entry.min_value
@@ -98,14 +117,19 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 	local drag_value, new_normalized_value
 	local apply_on_drag = content.apply_on_drag and not is_disabled
 	local drag_active = content.drag_active and not is_disabled
-	local drag_previously_active = content.drag_previously_active
+	local drag_previously_active = content.drag_previously_active and not is_disabled
 	local focused = content.exclusive_focus and using_gamepad and not is_disabled
 
-	if drag_active or focused then
-		if not view._selected_setting then
-			view:_set_exclusive_focus_on_setting(widget.name)
+	if is_disabled then
+		if content.drag_active and IS_WINDOWS then
+			Window.set_clip_cursor(false)
 		end
+		content.drag_active = nil
+		content.input_offset = nil
+		content.scroll_add = nil
+	end
 
+	if drag_active or focused then
 		local slider_value = content.slider_value
 
 		drag_value = slider_value and explode_function(slider_value, entry) or get_function(entry)
@@ -114,8 +138,6 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 		local slider_value = content.slider_value
 
 		if drag_previously_active then
-			view:_set_exclusive_focus_on_setting(nil)
-
 			if previous_slider_value ~= slider_value then
 				new_normalized_value = slider_value
 				drag_value = slider_value and explode_function(slider_value, entry) or get_function(entry)
@@ -135,8 +157,28 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 
 	if display_value then
 		content.value_text = display_value
-		if view._get_modifier_display_name and entry.modifier_name then
-			content.text = view:_get_modifier_display_name(entry.modifier_name, drag_value or value)
+		if entry.modifier_name then
+			if view._get_modifier_display_name then
+				content.text = view:_get_modifier_display_name(entry.modifier_name, drag_value or value)
+			end
+			local prompt_style = widget.style.slider_action_gamepad
+			local value_style = widget.style.value_text
+			if prompt_style and value_style and view._ui_renderer then
+				local value_str = tostring(display_value)
+				if content._prompt_measured_text ~= value_str then
+					content._prompt_measured_text = value_str
+					local num_w = Text.text_width(
+						view._ui_renderer,
+						value_str,
+						value_style,
+						{ 80, view_settings.slider_size[2] }
+					)
+					prompt_style.offset[1] = math.max(
+						15,
+						MODIFIER_VALUE_RIGHT - math.ceil(num_w) - 8 - MODIFIER_PROMPT_WIDTH
+					)
+				end
+			end
 		end
 		if on_drag_value then
 			on_drag_value(drag_value or value, entry)
@@ -145,7 +187,7 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 
 	local hotspot = content.hotspot
 
-	if hotspot.on_pressed then
+	if hotspot.on_pressed and not is_disabled then
 		if focused then
 			new_normalized_value = content.slider_value
 		elseif using_gamepad and entry.pressed_callback then
@@ -153,11 +195,12 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 		end
 	end
 
-	if focused and view:can_exit() then
-		view:set_can_exit(false)
-	end
-
-	if apply_on_drag and drag_value and not new_normalized_value and content.slider_value ~= content.previous_slider_value then
+	if
+		apply_on_drag
+		and drag_value
+		and not new_normalized_value
+		and content.slider_value ~= content.previous_slider_value
+	then
 		new_normalized_value = content.slider_value
 	end
 
@@ -171,14 +214,14 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 		content.scroll_add = nil
 	end
 
-	return pass_input
+	update_slider_position(widget)
 end
 
 local havoc_badge_pass_function = function (rank)
 	local rank_badges = view_settings.havoc_rank_badges
 	local letter_size = {
 		40.95,
-		40.95
+		40.95,
 	}
 	local letter_margin = 8.57
 	local current_rank = rank
@@ -205,14 +248,14 @@ local havoc_badge_pass_function = function (rank)
 			color = Color.white(255, true),
 			offset = {
 				0,
-				56,
-				10
+				0,
+				10,
 			},
 			size = view_settings.havoc_badge_size,
 			material_values = {
-				texture_map = current_rank_badge.texture
-			}
-		}
+				texture_map = current_rank_badge.texture,
+			},
+		},
 	}
 
 	local current_rank_to_string = tostring(current_rank)
@@ -230,220 +273,134 @@ local havoc_badge_pass_function = function (rank)
 			style_id = "current_havoc_rank_value_" .. i,
 			style = {
 				horizontal_alignment = "left",
-				start_offset_y = 104,
+				start_offset_y = 48,
 				size = {
 					letter_size[1],
-					letter_size[2]
+					letter_size[2],
 				},
 				color = Color.white(255, true),
 				offset = {
 					x_offset,
-					104,
-					6
+					48,
+					6,
 				},
 				material_values = {
-					number = rank_number
-				}
-			}
+					number = rank_number,
+				},
+			},
 		}
 	end
 	return pass_templates
 end
+
+local condition_item_size = view_settings.havoc_condition_item_size
+local condition_item_w, condition_item_h = condition_item_size[1], condition_item_size[2]
+local condition_text_default_color = Color.terminal_text_header(255, true)
+local condition_text_hover_color = Color.terminal_text_header_selected(255, true)
+local condition_bar_default_color = Color.golden_rod(235, true)
+local condition_bar_hover_color = Color.terminal_corner_selected(255, true)
+
+local havoc_condition_item_template = {
+	{
+		pass_type = "hotspot",
+		content_id = "hotspot",
+		content = {
+			on_hover_sound = UISoundEvents.default_mouse_hover,
+		},
+	},
+	{
+		pass_type = "rect",
+		style = {
+			color = { 42, 22, 28, 22 },
+			offset = { 0, 0, 0 },
+		},
+	},
+	{
+		pass_type = "rect",
+		style = {
+			color = Color.terminal_background_gradient_selected(105, true),
+			offset = { 0, 0, 1 },
+		},
+		visibility_function = function (c)
+			return c.hotspot.is_hover and not c.hotspot.disabled
+		end,
+	},
+	{
+		pass_type = "rect",
+		style_id = "accent_bar",
+		style = {
+			color = Color.golden_rod(235, true),
+			size = { 3, condition_item_h },
+			offset = { 0, 0, 2 },
+		},
+		change_function = function (c, style)
+			local src = (c.hotspot.is_hover and not c.hotspot.disabled) and condition_bar_hover_color
+				or condition_bar_default_color
+			style.color[1] = src[1]
+			style.color[2] = src[2]
+			style.color[3] = src[3]
+			style.color[4] = src[4]
+		end,
+	},
+	{
+		pass_type = "texture",
+		value_id = "icon",
+		style_id = "icon",
+		value = "content/ui/materials/icons/generic/danger",
+		style = {
+			color = Color.golden_rod(255, true),
+			size = { 24, 24 },
+			offset = { 12, math.floor((condition_item_h - 24) * 0.5), 3 },
+		},
+	},
+	{
+		pass_type = "text",
+		value_id = "display_name",
+		style_id = "display_name",
+		value = "",
+		style = table.merge_recursive(table.clone(UIFontSettings.body), {
+			font_type = "proxima_nova_bold",
+			font_size = 18,
+			text_horizontal_alignment = "left",
+			text_vertical_alignment = "center",
+			size = { condition_item_w - 56, condition_item_h },
+			offset = { 46, 0, 3 },
+			text_color = Color.terminal_text_header(255, true),
+		}),
+		change_function = function (c, style)
+			local src = (c.hotspot.is_hover and not c.hotspot.disabled) and condition_text_hover_color
+				or condition_text_default_color
+			style.text_color[1] = src[1]
+			style.text_color[2] = src[2]
+			style.text_color[3] = src[3]
+			style.text_color[4] = src[4]
+		end,
+	},
+}
 
 local blueprints = {
 	spacing_vertical = {
 		size = {
 			view_settings.grid_settings.grid_size[1],
 			10,
-		}
+		},
 	},
-	settings_dropdown = {
-		update = function (parent, widget, input_service, dt, t)
-			local content = widget.content
-			local entry = content.entry
-
-			if content.close_setting then
-				content.close_setting = nil
-				content.exclusive_focus = false
-
-				local hotspot = content.hotspot or content.button_hotspot
-				if hotspot then
-					hotspot.is_selected = false
-				end
-				return
-			end
-
-			local is_disabled = entry.disabled or false
-			content.disabled = is_disabled
-
-			local size = { view_settings.dropdown_setting_width, view_settings.dropdown_size[2] }
-			local using_gamepad = not Managers.ui:using_cursor_navigation()
-			local offset = widget.offset
-			local style = widget.style
-			local options = content.options
-			local options_by_id = content.options_by_id
-			local num_visible_options = content.num_visible_options
-			local num_options = #options
-			local focused = content.exclusive_focus and not is_disabled
-
-			if focused then
-				offset[3] = 90
-			else
-				offset[3] = 0
-			end
-
-			local selected_index = content.selected_index
-			local value, new_value
-			local hotspot = content.hotspot
-			local hotspot_style = style.hotspot
-
-			if selected_index and focused then
-				if using_gamepad and hotspot.on_pressed then
-					new_value = options[selected_index].id
-				end
-				hotspot_style.on_pressed_sound = hotspot_style.on_pressed_fold_in_sound
-			else
-				hotspot_style.on_pressed_sound = hotspot_style.on_pressed_fold_out_sound
-			end
-
-			if entry.get_function then
-				value = entry.get_function(entry)
-			else
-				value = content.internal_value or "<not selected>"
-			end
-
-			local localization_manager = Managers.localization
-			local preview_option = options_by_id[value]
-			local preview_option_id = preview_option and preview_option.id
-			local preview_value = preview_option and preview_option.display_name or "loc_settings_option_unavailable"
-			local ignore_localization = preview_option and preview_option.ignore_localization
-			content.value_text = ignore_localization and preview_value or localization_manager:localize(preview_value)
-
-			local always_keep_order = true
-			local grow_downwards = true
-			content.grow_downwards = grow_downwards
-
-			local new_selection_index
-			if not selected_index or not focused then
-				for i = 1, #options do
-					local option = options[i]
-
-					if option.id == preview_option_id then
-						selected_index = i
-
-						break
-					end
-				end
-				selected_index = selected_index or 1
-			end
-
-			if selected_index and focused then
-				if input_service:get("navigate_up_continuous") then
-					if grow_downwards or not grow_downwards and always_keep_order then
-						new_selection_index = math.max(selected_index - 1, 1)
-					else
-						new_selection_index = math.min(selected_index + 1, num_options)
-					end
-				elseif input_service:get("navigate_down_continuous") then
-					if grow_downwards or not grow_downwards and always_keep_order then
-						new_selection_index = math.min(selected_index + 1, num_options)
-					else
-						new_selection_index = math.max(selected_index - 1, 1)
-					end
-				end
-			end
-
-			if new_selection_index or not content.selected_index then
-				if new_selection_index then
-					selected_index = new_selection_index
-				end
-
-				if num_visible_options < num_options then
-					local step_size = 1 / num_options
-					local new_scroll_percentage = math.min(selected_index - 1, num_options) * step_size
-
-					content.scroll_percentage = new_scroll_percentage
-					content.scroll_add = nil
-				end
-
-				content.selected_index = selected_index
-			end
-
-			local scroll_percentage = content.scroll_percentage
-
-			if scroll_percentage then
-				local step_size = 1 / (num_options - (num_visible_options - 1))
-				content.start_index = math.max(1, math.ceil(scroll_percentage / step_size))
-			end
-
-			local option_hovered = false
-			local option_index = 1
-			local start_index = content.start_index or 1
-			local end_index = math.min(start_index + num_visible_options - 1, num_options)
-			local using_scrollbar = num_visible_options < num_options
-
-			for i = start_index, end_index do
-				local actual_i = i
-
-				if not grow_downwards and always_keep_order then
-					actual_i = end_index - i + start_index
-				end
-
-				local option_text_id = "option_text_" .. option_index
-				local option_hotspot_id = "option_hotspot_" .. option_index
-				local outline_style_id = "outline_" .. option_index
-				local option_hotspot = content[option_hotspot_id]
-
-				option_hovered = option_hovered or option_hotspot.is_hover
-				option_hotspot.is_selected = actual_i == selected_index
-
-				local option = options[actual_i]
-
-				if option_hotspot.on_pressed then
-					option_hotspot.on_pressed = nil
-					new_value = option.id
-					content.selected_index = actual_i
-				end
-
-				local option_display_name = option.display_name
-				local option_ignore_localization = option.ignore_localization
-
-				content[option_text_id] = option_ignore_localization and option_display_name or localization_manager:localize(option_display_name)
-
-				local options_y = size[2] * option_index
-
-				style[option_hotspot_id].offset[2] = grow_downwards and options_y or -options_y
-				style[option_text_id].offset[2] = grow_downwards and options_y or -options_y
-
-				local entry_length = using_scrollbar and size[1] - style.scrollbar_hotspot.size[1] or size[1]
-
-				style[outline_style_id].size[1] = entry_length
-				style[option_text_id].size[1] = size[1]
-				option_index = option_index + 1
-			end
-
-			local value_changed = new_value ~= nil
-
-			if value_changed and new_value ~= value then
-				local on_activated = entry.on_activated
-				on_activated(new_value, entry, content)
-			end
-
-			local scrollbar_hotspot = content.scrollbar_hotspot
-			local scrollbar_hovered = scrollbar_hotspot.is_hover
-			local scrollbar_active = scrollbar_hovered or content.drag_active
-			local close_pressed = (input_service:get("left_pressed") and not scrollbar_active) or input_service:get("confirm_pressed") or input_service:get("back")
-
-			if close_pressed and content.exclusive_focus and not content.wait_next_frame then
-				content.wait_next_frame = true
-				return
-			end
-
-			if content.wait_next_frame then
-				content.wait_next_frame = nil
-				content.close_setting = true
-				return
-			end
+	condition_spacing = {
+		size = {
+			condition_item_w,
+			8,
+		},
+	},
+	havoc_condition_item = {
+		size = condition_item_size,
+		pass_template = havoc_condition_item_template,
+		init = function (parent, widget, entry)
+			local c = widget.content
+			c.condition_id = entry.condition_id
+			c.icon = entry.icon
+			c.full_name = entry.full_name
+			c.display_name = entry.display_name
+			c.description = entry.description
 		end,
 	},
 	modifier_slider = {
@@ -454,13 +411,18 @@ local blueprints = {
 	},
 	havoc_difficulty_slider = {
 		size = view_settings.difficulty_slider_size,
-		pass_template = SliderPassTemplates.value_slider(view_settings.difficulty_slider_size[1], view_settings.difficulty_slider_size[2], 0, true),
+		pass_template = SliderPassTemplates.value_slider(
+			view_settings.difficulty_slider_size[1],
+			view_settings.difficulty_slider_size[2],
+			0,
+			true
+		),
 		init = slider_init_function,
 		update = slider_update_function,
 	},
 	havoc_badge = {
 		pass_template_function = havoc_badge_pass_function,
-	}
+	},
 }
 
 return blueprints

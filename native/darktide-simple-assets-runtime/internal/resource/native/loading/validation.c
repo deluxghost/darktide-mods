@@ -41,9 +41,9 @@ static int sa_validate_resource_format(
     size_t error_size
 ) {
     static const SaVersionedResourceFormat formats[] = {
-        {"material", 61},
-        {"particles", 102},
-        {"unit", 115},
+        {"material", 68},
+        {"particles", 108},
+        {"unit", 118},
     };
     size_t index;
 

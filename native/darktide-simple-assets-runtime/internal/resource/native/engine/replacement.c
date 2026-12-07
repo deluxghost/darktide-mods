@@ -160,6 +160,8 @@ static BOOL CALLBACK sa_initialize_replacement_runtime(
     PVOID *context
 ) {
     DtIntUtilsHookRequest hook_request;
+    DtIntUtilsFunction raw_function;
+    DtIntUtilsEntrySnapshot raw_snapshot;
 
     (void)once;
     (void)parameter;
@@ -171,12 +173,22 @@ static BOOL CALLBACK sa_initialize_replacement_runtime(
             sizeof(g_replacement_initialize_error))) {
         return TRUE;
     }
+    if (!dtintutils_function_containing(&g_image, g_engine.get_raw_resource, &raw_function) ||
+        raw_function.start != g_engine.get_raw_resource ||
+        !dtintutils_hook_snapshot_entry(
+            raw_function.start, raw_function.size,
+            sa_beta_get_raw_entry, SA_ARRAY_COUNT(sa_beta_get_raw_entry), &raw_snapshot)) {
+        sa_set_error(
+            g_replacement_initialize_error, sizeof(g_replacement_initialize_error),
+            "get_raw_resource has neither the verified entry nor a recognized chainable detour");
+        return TRUE;
+    }
     hook_request.hook = &g_get_raw_resource_hook_state;
     hook_request.target = g_engine.get_raw_resource;
     hook_request.detour = (void *)sa_get_raw_resource_hook;
-    hook_request.expected = NULL;
-    hook_request.expected_size = 0;
-    if (!dtintutils_hooks_install(
+    hook_request.expected = raw_snapshot.expected;
+    hook_request.expected_size = raw_snapshot.expected_size;
+    if (!dtintutils_hooks_install_chainable(
             &hook_request, 1,
             g_replacement_initialize_error,
             sizeof(g_replacement_initialize_error))) {
@@ -246,7 +258,9 @@ int sa_replace_resource(
     type_hash = sa_resource_hash(resource_type, type_length);
     target_hash = sa_resource_hash(target_resource_name, target_length);
     source_hash = sa_resource_hash(source_resource_name, source_length);
-    if (!sa_validate_resource_type(&g_engine, type_hash, resource_type, error, error_size)) {
+    if (!dtintutils_resource_validate_type(
+            g_engine.resource_manager_slot, &g_engine.type_layout,
+            type_hash, resource_type, error, error_size)) {
         return 0;
     }
     manager = *g_engine.resource_manager_slot;

@@ -330,14 +330,6 @@ mod:hook_origin(CLASS.TalentBuilderView, "_setup_talents_summary_grid", function
 
 					if talent then
 						local node_type = node.type
-						local widget = widgets_by_name[node_name]
-						local target_slot = self:_target_slot_by_widget(widget)
-
-						if target_slot == "slot_combat_ability" then
-							node_type = "ability"
-						elseif target_slot == "slot_grenade_ability" then
-							node_type = "tactical"
-						end
 
 						-- # CHANGE START
 						if node_type == "stat" then
@@ -366,9 +358,12 @@ mod:hook_origin(CLASS.TalentBuilderView, "_setup_talents_summary_grid", function
 						end
 						-- # CHANGE END
 
-						if node_type == "ability" then
+						local widget = widgets_by_name[node_name]
+						local target_slot = self:_target_slot_by_widget(widget)
+
+						if node_type == "ability" or node_type == "ability_choice" and target_slot == "slot_combat_ability" then
 							ability_added = true
-						elseif node_type == "tactical" then
+						elseif node_type == "tactical" or node_type == "ability_choice" and target_slot == "slot_grenade_ability" then
 							blitz_added = true
 						elseif node_type == "aura" then
 							aura_added = true
@@ -390,9 +385,6 @@ mod:hook_origin(CLASS.TalentBuilderView, "_setup_talents_summary_grid", function
 			-- # CHANGE END
 
 			local base_class_loadout = {
-				ability = {},
-				blitz = {},
-				aura = {},
 				iconics = {},
 			}
 			local player = self._preview_player
@@ -414,35 +406,41 @@ mod:hook_origin(CLASS.TalentBuilderView, "_setup_talents_summary_grid", function
 			end
 
 			if not ability_added then
-				local talent = base_class_loadout.ability.talent
+				local loadout_slot_ability_widget = widgets_by_name.loadout_slot_ability
+				local is_dummy_ability = loadout_slot_ability_widget.content.talent and loadout_slot_ability_widget.content.talent.is_dummy_ability
 
-				nodes_to_present[#nodes_to_present + 1] = {
-					points_spent = 1,
-					type = "ability",
-					talent = talent,
-					icon = base_class_loadout.ability.icon,
-				}
+				if not is_dummy_ability then
+					nodes_to_present[#nodes_to_present + 1] = {
+						points_spent = 1,
+						type = loadout_slot_ability_widget.content.node_type,
+						talent = loadout_slot_ability_widget.content.talent,
+						icon = loadout_slot_ability_widget.style.icon.material_values.icon,
+					}
+				end
 			end
 
 			if not blitz_added then
-				local talent = base_class_loadout.blitz.talent
+				local loadout_slot_ability_widget = widgets_by_name.loadout_slot_tactical
+				local is_dummy_ability = loadout_slot_ability_widget.content.talent and loadout_slot_ability_widget.content.talent.is_dummy_ability
 
-				nodes_to_present[#nodes_to_present + 1] = {
-					points_spent = 1,
-					type = "tactical",
-					talent = talent,
-					icon = base_class_loadout.blitz.icon,
-				}
+				if not is_dummy_ability then
+					nodes_to_present[#nodes_to_present + 1] = {
+						points_spent = 1,
+						type = loadout_slot_ability_widget.content.node_type,
+						talent = loadout_slot_ability_widget.content.talent,
+						icon = loadout_slot_ability_widget.style.icon.material_values.icon,
+					}
+				end
 			end
 
 			if not aura_added then
-				local talent = base_class_loadout.aura.talent
+				local loadout_slot_ability_widget = widgets_by_name.loadout_slot_aura
 
 				nodes_to_present[#nodes_to_present + 1] = {
 					points_spent = 1,
-					type = "aura",
-					talent = talent,
-					icon = base_class_loadout.aura.icon,
+					type = loadout_slot_ability_widget.content.node_type,
+					talent = loadout_slot_ability_widget.content.talent,
+					icon = loadout_slot_ability_widget.style.icon.material_values.icon,
 				}
 			end
 
@@ -456,7 +454,7 @@ mod:hook_origin(CLASS.TalentBuilderView, "_setup_talents_summary_grid", function
 				local b_talent = b.talent
 
 				if has_same_sort_order and a_talent and b_talent then
-					return Localize(a_talent.display_name) < Localize(b_talent.display_name)
+					return Localize(a_talent.display_name or "") < Localize(b_talent.display_name or "")
 				end
 
 				return (a_type_settings and a_type_settings.sort_order or math.huge) < (b_type_settings and b_type_settings.sort_order or math.huge)
@@ -466,7 +464,8 @@ mod:hook_origin(CLASS.TalentBuilderView, "_setup_talents_summary_grid", function
 
 			for index, data in ipairs(nodes_to_present) do
 				local widget_name = data.widget_name
-				local points_spent = data.points_spent or (node_widget_tiers[widget_name] or 0) * (data.cost or 0)
+				local selection_data = node_widget_tiers[widget_name]
+				local points_spent = data.points_spent or (selection_data and selection_data.tier or 0) * (data.cost or 0)
 				local talent = type(data.talent) == "table" and data.talent
 
 				if not talent then

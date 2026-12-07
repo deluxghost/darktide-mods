@@ -75,6 +75,10 @@ return {
 		en = "Hull cannon base damage",
 		["zh-cn"] = "前炮基础伤害",
 	},
+	side_damage = {
+		en = "Sponson base damage",
+		["zh-cn"] = "侧炮基础伤害",
+	},
 	laser_damage = {
 		en = "Lascannon base damage",
 		["zh-cn"] = "激光炮基础伤害",
@@ -93,15 +97,19 @@ return {
 	},
 	vehicle_lionheart = {
 		en = "Lionheart · Leman Russ Demolisher",
-		["zh-cn"] = "狮心号 · 黎曼鲁斯破坏者",
+		["zh-cn"] = "狮心号 · 黎曼鲁斯毁灭者",
+	},
+	vehicle_demolisher = {
+		en = "Leman Russ Demolisher",
+		["zh-cn"] = "黎曼鲁斯毁灭者",
 	},
 	vehicle_valkyrie = {
-		en = "Valkyrie · Airborne Assault Carrier",
-		["zh-cn"] = "女武神 · 空中突击运输机",
+		en = "Valkyrie · Assault Carrier",
+		["zh-cn"] = "女武神 · 突击运输机",
 	},
 	vehicle_wolfquad = {
 		en = "Atalan Wolfquad",
-		["zh-cn"] = "阿塔兰狼式四轮车",
+		["zh-cn"] = "阿塔兰野狼四驱车",
 	},
 	vehicle_goliath = {
 		en = "Goliath Truck",
@@ -110,6 +118,10 @@ return {
 	vehicle_dozer = {
 		en = "Galvanic Servohauler",
 		["zh-cn"] = "电能伺服牵引车",
+	},
+	vehicle_chimera = {
+		en = "Chimera · Armoured Transport",
+		["zh-cn"] = "奇美拉 · 步兵战车",
 	},
 	hud_laser = {
 		en = "LASER",
@@ -163,13 +175,33 @@ return {
 		en = "Vehicle is full",
 		["zh-cn"] = "载具已满",
 	},
-	hud_main = {
-		en = "MAIN",
-		["zh-cn"] = "主炮",
+	hud_cannon = {
+		en = "CANNON",
+		["zh-cn"] = "加农炮",
 	},
-	hud_front = {
-		en = "FRONT",
-		["zh-cn"] = "前炮",
+	hud_lascannon = {
+		en = "LASCANNON",
+		["zh-cn"] = "激光炮",
+	},
+	hud_left_melta = {
+		en = "LEFT MELTA",
+		["zh-cn"] = "左热熔炮",
+	},
+	hud_right_melta = {
+		en = "RIGHT MELTA",
+		["zh-cn"] = "右热熔炮",
+	},
+	hud_flamer = {
+		en = "FLAMER",
+		["zh-cn"] = "喷火器",
+	},
+	hud_left_lasgun = {
+		en = "LEFT LASGUN",
+		["zh-cn"] = "左激光枪",
+	},
+	hud_right_lasgun = {
+		en = "RIGHT LASGUN",
+		["zh-cn"] = "右激光枪",
 	},
 	hud_clamp = {
 		en = "CLAMP ARM",

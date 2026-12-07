@@ -41,7 +41,25 @@ Occupants.can_use_seat = function (seat, player)
 	return not Occupants.is_ogryn(player) or seat.allow_ogryn == true
 end
 
+local function ogryn_count (vehicle, ignored)
+	local count = 0
+	for _, occupant in pairs(vehicle.occupants) do
+		if occupant ~= ignored and occupant.player and ALIVE[occupant.unit] and Occupants.is_ogryn(occupant.player) then
+			count = count + 1
+		end
+	end
+	return count
+end
+
+local function has_ogryn_capacity (vehicle, player, ignored)
+	local limit = vehicle.type.max_ogryns
+	return not limit or not Occupants.is_ogryn(player) or ogryn_count(vehicle, ignored) < limit
+end
+
 Occupants.free_seat = function (vehicle, player)
+	if not has_ogryn_capacity(vehicle, player) then
+		return nil, "hud_no_ogryn_space"
+	end
 	for index = 2, #vehicle.type.seats do
 		if not vehicle.occupants[index] and Occupants.can_use_seat(vehicle.type.seats[index], player) then
 			return index
@@ -105,7 +123,7 @@ Occupants.add = function (vehicle, index, peer, time)
 		return
 	end
 	assert(not vehicle.occupants[index], "Vehicle seat is occupied")
-	assert(Occupants.can_use_seat(vehicle.type.seats[index], player), "Vehicle seat cannot accommodate this player")
+	assert(Occupants.can_use_seat(vehicle.type.seats[index], player) and has_ogryn_capacity(vehicle, player), "Vehicle seat cannot accommodate this player")
 	local axes = {}
 	for axis in pairs(vehicle.type.controls) do
 		axes[axis] = 0
@@ -190,6 +208,8 @@ Occupants.view_angles = function (occupant, time)
 	end
 end
 
+local ACTION_BINDINGS = { "action_one_hold", "action_two_hold", "weapon_extra_hold" }
+
 Occupants.action_owner = function (vehicle, action)
 	for index = #vehicle.type.seats, 1, -1 do
 		local occupant = vehicle.occupants[index]
@@ -199,6 +219,18 @@ Occupants.action_owner = function (vehicle, action)
 					return occupant
 				end
 			end
+		end
+	end
+end
+
+Occupants.action_binding = function (vehicle, occupant, action)
+	local seat = occupant.seat
+	for index, assigned in ipairs(seat.actions) do
+		if assigned == action then
+			if index == 2 and Occupants.action_owner(vehicle, seat.actions[1]) ~= occupant then
+				return ACTION_BINDINGS[1]
+			end
+			return ACTION_BINDINGS[math.min(index, #ACTION_BINDINGS)]
 		end
 	end
 end

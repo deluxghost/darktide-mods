@@ -1,25 +1,45 @@
 #include "internal.h"
 
 #include <limits.h>
+#include <stdlib.h>
 
-#define SA_X64_SIXTH_ARGUMENT_STACK_OFFSET 0x28
+#define DTINTUTILS_RES_X64_SIXTH_ARG_STACK_OFFSET 0x28
 
-typedef struct {
+typedef struct DtIntUtilsResRequestStrideContext {
+    const DtIntUtilsFunction *queue;
     uint32_t request_size;
-} SaRequestStrideContext;
+} DtIntUtilsResRequestStrideContext;
 
-static int sa_derive_request_size(
-    const SaImage *image,
+static int dtintutils_res_derive_request_size(
+    const DtIntUtilsModule *module,
     const uint8_t *address,
     void *context
 ) {
-    SaRequestStrideContext *stride_context = (SaRequestStrideContext *)context;
-    SaFunction function;
+    DtIntUtilsResRequestStrideContext *stride_context = (DtIntUtilsResRequestStrideContext *)context;
+    DtIntUtilsFunction function;
     uint32_t request_size = 0;
     size_t offset = 0;
+    size_t queue_calls = 0;
+    const uint8_t *cursor;
+    const uint8_t *limit;
+    DtIntUtilsInstruction call;
 
     if (stride_context == NULL ||
-        !dtintutils_function_containing(image, address, &function)) {
+        !dtintutils_function_containing(module, address, &function) || function.start != address) {
+        return 0;
+    }
+    /* Use the supplied bounded queue body, not a second .pdata lookup that
+     * would rewind into an installed hook's embedded bytes. */
+    cursor = stride_context->queue->start;
+    limit = cursor + stride_context->queue->size;
+    while (dtintutils_res_next_instruction(&cursor, limit, &call)) {
+        if (call.address[0] == 0xe8 && call.length == 5 && call.mnemonic == DTINTUTILS_MNEMONIC_CALL &&
+            call.operand_count == 1 && call.operands[0].type == DTINTUTILS_OPERAND_IMMEDIATE &&
+            call.operands[0].has_absolute && call.operands[0].absolute == (uintptr_t)address) {
+            ++queue_calls;
+        }
+    }
+    if (queue_calls != 1) {
         return 0;
     }
     while (offset < function.size) {
@@ -56,34 +76,36 @@ static int sa_derive_request_size(
     return 1;
 }
 
-int sa_locate_queue_push(
-    const SaImage *image,
-    const SaFunction *queue_request,
-    const SaFunction *input_transfer,
+int dtintutils_resource_locate_queue_push(
+    const DtIntUtilsModule *module,
+    const DtIntUtilsFunction *queue_request,
+    const DtIntUtilsFunction *input_transfer,
     const uint8_t **queue_push,
     uint32_t *request_size,
     char *error,
     size_t error_size
 ) {
-    SaRequestStrideContext context = {0};
+    DtIntUtilsResRequestStrideContext context;
 
-    if (image == NULL || queue_request == NULL || input_transfer == NULL ||
+    if (module == NULL || queue_request == NULL || input_transfer == NULL ||
         queue_push == NULL || request_size == NULL) {
-        sa_set_error(error, error_size, "queue-push locator received a null argument");
+        dtintutils_set_error(error, error_size, "queue-push locator received a null argument");
         return 0;
     }
+    context.queue = queue_request;
+    context.request_size = 0;
+
     const DtIntUtilsLocatorStep steps[] = {
-        DTINTUTILS_LOCATE_ADDRESS(queue_request->start, 1, 1),
+        DTINTUTILS_LOCATE_ADDRESS(input_transfer->start, 1, 1),
         DTINTUTILS_LOCATE_COLLECT_FUNCTION_CALL_TARGETS(1, 0),
-        DTINTUTILS_LOCATE_FILTER_CALL_TARGETS_OF(input_transfer->start, 1, 0),
     };
     const DtIntUtilsLocator locator = {
         "ResourceLoader queue push",
         steps,
-        SA_ARRAY_COUNT(steps),
+        DTINTUTILS_ARRAY_COUNT(steps),
     };
     if (!dtintutils_locate_unique_address_with_validator(
-            image, &locator, sa_derive_request_size, &context,
+            module, &locator, dtintutils_res_derive_request_size, &context,
             queue_push, error, error_size)) {
         return 0;
     }
@@ -91,14 +113,14 @@ int sa_locate_queue_push(
     return 1;
 }
 
-int sa_analyze_input_queue_offset(
-    const SaFunction *queue_request,
+int dtintutils_resource_analyze_input_queue_offset(
+    const DtIntUtilsFunction *queue_request,
     const uint8_t *queue_push,
     uint32_t *input_queue_offset,
     char *error,
     size_t error_size
 ) {
-    int worker_registers[SA_X64_REGISTER_COUNT];
+    int worker_registers[DTINTUTILS_RES_X64_REG_COUNT];
     size_t worker_count;
     const uint8_t *cursor;
     const uint8_t *limit;
@@ -106,18 +128,18 @@ int sa_analyze_input_queue_offset(
     size_t matches = 0;
 
     if (queue_request == NULL || queue_push == NULL || input_queue_offset == NULL) {
-        sa_set_error(error, error_size, "input-queue analysis received a null argument");
+        dtintutils_set_error(error, error_size, "input-queue analysis received a null argument");
         return 0;
     }
-    worker_count = sa_collect_entry_registers(
-        queue_request, SA_REGISTER_RCX, worker_registers, SA_ARRAY_COUNT(worker_registers));
-    if (worker_count == 0 || worker_count > SA_ARRAY_COUNT(worker_registers)) {
-        sa_set_error(error, error_size, "queue_request has no bounded worker-register set");
+    worker_count = dtintutils_res_collect_entry_registers(
+        queue_request, DTINTUTILS_RES_REG_RCX, worker_registers, DTINTUTILS_ARRAY_COUNT(worker_registers));
+    if (worker_count == 0 || worker_count > DTINTUTILS_ARRAY_COUNT(worker_registers)) {
+        dtintutils_set_error(error, error_size, "queue_request has no bounded worker-register set");
         return 0;
     }
     cursor = queue_request->start;
     limit = queue_request->start + queue_request->size;
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         const uint8_t *argument_cursor;
         DtIntUtilsInstruction argument;
 
@@ -128,16 +150,16 @@ int sa_analyze_input_queue_offset(
             (const uint8_t *)(uintptr_t)instruction.operands[0].absolute != queue_push) {
             continue;
         }
-        argument_cursor = sa_after_last_call(queue_request->start, instruction.address);
-        while (sa_next_instruction(&argument_cursor, instruction.address, &argument)) {
-            SaMemoryOperand operand;
+        argument_cursor = dtintutils_res_after_last_call(queue_request->start, instruction.address);
+        while (dtintutils_res_next_instruction(&argument_cursor, instruction.address, &argument)) {
+            DtIntUtilsResMemoryOperand operand;
             int destination;
 
-            if (!sa_parse_reg_memory_instruction(
+            if (!dtintutils_res_parse_reg_memory_instruction(
                     &argument, DTINTUTILS_MNEMONIC_LEA, 1,
                     &destination, &operand) ||
-                destination != SA_REGISTER_RCX || operand.displacement < 0 ||
-                !sa_register_in_set(
+                destination != DTINTUTILS_RES_REG_RCX || operand.displacement < 0 ||
+                !dtintutils_res_register_in_set(
                     operand.base_register, worker_registers, worker_count)) {
                 continue;
             }
@@ -146,20 +168,20 @@ int sa_analyze_input_queue_offset(
         }
     }
     if (matches != 1) {
-        sa_set_error(error, error_size,
-                     "queue_request input-queue analysis produced %zu candidates; expected 1",
-                     matches);
+        dtintutils_set_error(error, error_size,
+                             "queue_request input-queue analysis produced %zu candidates; expected 1",
+                             matches);
         return 0;
     }
     return 1;
 }
 
-typedef struct {
+typedef struct DtIntUtilsResRequestWrite {
     uint32_t displacement;
     uint16_t size_bits;
-} SaRequestWrite;
+} DtIntUtilsResRequestWrite;
 
-static int sa_is_request_memory_operand(
+static int dtintutils_res_is_request_memory_operand(
     const DtIntUtilsOperand *operand,
     const int *request_registers,
     size_t request_count,
@@ -167,12 +189,12 @@ static int sa_is_request_memory_operand(
 ) {
     return operand->type == DTINTUTILS_OPERAND_MEMORY &&
         operand->memory_index == DTINTUTILS_REGISTER_NONE &&
-        sa_register_in_set(operand->memory_base, request_registers, request_count) &&
+        dtintutils_res_register_in_set(operand->memory_base, request_registers, request_count) &&
         operand->displacement >= 0 && (uint64_t)operand->displacement < request_size;
 }
 
-static int sa_has_request_write(
-    const SaRequestWrite *writes,
+static int dtintutils_res_has_request_write(
+    const DtIntUtilsResRequestWrite *writes,
     size_t write_count,
     uint32_t displacement,
     uint16_t size_bits
@@ -187,17 +209,17 @@ static int sa_has_request_write(
     return 0;
 }
 
-static int sa_append_request_write(
-    SaRequestWrite **writes,
+static int dtintutils_res_append_request_write(
+    DtIntUtilsResRequestWrite **writes,
     size_t *write_count,
     size_t *write_capacity,
     uint32_t displacement,
     uint16_t size_bits
 ) {
-    SaRequestWrite *resized;
+    DtIntUtilsResRequestWrite *resized;
     size_t next_capacity;
 
-    if (sa_has_request_write(*writes, *write_count, displacement, size_bits)) {
+    if (dtintutils_res_has_request_write(*writes, *write_count, displacement, size_bits)) {
         return 1;
     }
     if (*write_count == *write_capacity) {
@@ -205,11 +227,7 @@ static int sa_append_request_write(
         if (next_capacity < *write_capacity || next_capacity > SIZE_MAX / sizeof(**writes)) {
             return 0;
         }
-        resized = *writes == NULL
-            ? (SaRequestWrite *)HeapAlloc(
-                GetProcessHeap(), 0, next_capacity * sizeof(**writes))
-            : (SaRequestWrite *)HeapReAlloc(
-                GetProcessHeap(), 0, *writes, next_capacity * sizeof(**writes));
+        resized = (DtIntUtilsResRequestWrite *)realloc(*writes, next_capacity * sizeof(**writes));
         if (resized == NULL) {
             return 0;
         }
@@ -223,19 +241,20 @@ static int sa_append_request_write(
     return 1;
 }
 
-static int sa_callback_passes_stream_location(
-    const SaFunction *callback_process,
+static int dtintutils_res_callback_passes_stream_location(
+    const DtIntUtilsFunction *callback_process,
     uint32_t request_size,
     uint32_t flag_offset,
     uint32_t location_offset
 ) {
-    int request_registers[SA_X64_REGISTER_COUNT];
-    size_t request_count = sa_collect_entry_registers(
-        callback_process, SA_REGISTER_RDX, request_registers, SA_ARRAY_COUNT(request_registers));
+    int request_registers[DTINTUTILS_RES_X64_REG_COUNT];
+    size_t request_count = dtintutils_res_collect_entry_registers(
+        callback_process, DTINTUTILS_RES_REG_RDX, request_registers,
+        DTINTUTILS_ARRAY_COUNT(request_registers));
     const uint8_t *limit = callback_process->start + callback_process->size;
     size_t offset = 0;
 
-    if (request_count == 0 || request_count > SA_ARRAY_COUNT(request_registers)) {
+    if (request_count == 0 || request_count > DTINTUTILS_ARRAY_COUNT(request_registers)) {
         return 0;
     }
     while (offset < callback_process->size) {
@@ -258,14 +277,14 @@ static int sa_callback_passes_stream_location(
         if (instruction.mnemonic != DTINTUTILS_MNEMONIC_LEA ||
             instruction.operand_count != 2 ||
             instruction.operands[0].type != DTINTUTILS_OPERAND_REGISTER ||
-            !sa_is_request_memory_operand(
+            !dtintutils_res_is_request_memory_operand(
                 &instruction.operands[1], request_registers, request_count, request_size) ||
             instruction.operands[1].displacement != location_offset) {
             continue;
         }
 
         location_register = instruction.operands[0].register_id;
-        argument_start = sa_after_last_call(callback_process->start, instruction_address);
+        argument_start = dtintutils_res_after_last_call(callback_process->start, instruction_address);
         cursor = argument_start;
         while (cursor < instruction_address) {
             DtIntUtilsInstruction before;
@@ -278,7 +297,7 @@ static int sa_callback_passes_stream_location(
             cursor += before.length;
             for (operand_index = 0; operand_index < before.operand_count; ++operand_index) {
                 if (before.operands[operand_index].size_bits == 8 &&
-                    sa_is_request_memory_operand(
+                    dtintutils_res_is_request_memory_operand(
                         &before.operands[operand_index], request_registers,
                         request_count, request_size) &&
                     before.operands[operand_index].displacement == flag_offset &&
@@ -306,9 +325,9 @@ static int sa_callback_passes_stream_location(
             }
             if (after.mnemonic == DTINTUTILS_MNEMONIC_MOV && after.operand_count == 2 &&
                 after.operands[0].type == DTINTUTILS_OPERAND_MEMORY &&
-                after.operands[0].memory_base == SA_REGISTER_RSP &&
+                after.operands[0].memory_base == DTINTUTILS_RES_REG_RSP &&
                 after.operands[0].memory_index == DTINTUTILS_REGISTER_NONE &&
-                after.operands[0].displacement == SA_X64_SIXTH_ARGUMENT_STACK_OFFSET &&
+                after.operands[0].displacement == DTINTUTILS_RES_X64_SIXTH_ARG_STACK_OFFSET &&
                 after.operands[0].size_bits == 64 &&
                 (dtintutils_instruction_operand_access(&after, 0) &
                  DTINTUTILS_OPERAND_ACCESS_WRITE) != 0 &&
@@ -324,17 +343,17 @@ static int sa_callback_passes_stream_location(
     return 0;
 }
 
-int sa_analyze_stream_location_shape(
-    const SaFunction *queue_request,
-    const SaFunction *callback_process,
+int dtintutils_resource_analyze_stream_location_shape(
+    const DtIntUtilsFunction *queue_request,
+    const DtIntUtilsFunction *callback_process,
     uint32_t request_size,
-    SaStreamRequestShape *shape,
+    DtIntUtilsResourceStreamRequestShape *shape,
     char *error,
     size_t error_size
 ) {
-    int request_registers[SA_X64_REGISTER_COUNT];
+    int request_registers[DTINTUTILS_RES_X64_REG_COUNT];
     size_t request_count;
-    SaRequestWrite *writes = NULL;
+    DtIntUtilsResRequestWrite *writes = NULL;
     size_t write_count = 0;
     size_t write_capacity = 0;
     size_t offset = 0;
@@ -346,13 +365,14 @@ int sa_analyze_stream_location_shape(
     uint32_t matched_location_size = 0;
 
     if (queue_request == NULL || callback_process == NULL || shape == NULL) {
-        sa_set_error(error, error_size, "stream-location analysis received a null argument");
+        dtintutils_set_error(error, error_size, "stream-location analysis received a null argument");
         return 0;
     }
-    request_count = sa_collect_entry_registers(
-        queue_request, SA_REGISTER_RDX, request_registers, SA_ARRAY_COUNT(request_registers));
-    if (request_count == 0 || request_count > SA_ARRAY_COUNT(request_registers)) {
-        sa_set_error(error, error_size, "queue_request has no valid request-register set or stride");
+    request_count = dtintutils_res_collect_entry_registers(
+        queue_request, DTINTUTILS_RES_REG_RDX, request_registers,
+        DTINTUTILS_ARRAY_COUNT(request_registers));
+    if (request_count == 0 || request_count > DTINTUTILS_ARRAY_COUNT(request_registers)) {
+        dtintutils_set_error(error, error_size, "queue_request has no valid request-register set or stride");
         return 0;
     }
     while (offset < queue_request->size) {
@@ -369,7 +389,7 @@ int sa_analyze_stream_location_shape(
             continue;
         }
         destination = &instruction.operands[0];
-        if (!sa_is_request_memory_operand(
+        if (!dtintutils_res_is_request_memory_operand(
                 destination, request_registers, request_count, request_size) ||
             (dtintutils_instruction_operand_access(&instruction, 0) &
              DTINTUTILS_OPERAND_ACCESS_WRITE) == 0 ||
@@ -377,20 +397,18 @@ int sa_analyze_stream_location_shape(
              destination->size_bits != 128)) {
             continue;
         }
-        if (!sa_append_request_write(
+        if (!dtintutils_res_append_request_write(
                 &writes, &write_count, &write_capacity,
                 (uint32_t)destination->displacement, destination->size_bits)) {
-            if (writes != NULL) {
-                HeapFree(GetProcessHeap(), 0, writes);
-            }
-            sa_set_error(error, error_size,
-                         "queue_request stream-location write set could not be allocated");
+            free(writes);
+            dtintutils_set_error(error, error_size,
+                                 "queue_request stream-location write set could not be allocated");
             return 0;
         }
     }
 
     for (candidate_index = 0; candidate_index < write_count; ++candidate_index) {
-        const SaRequestWrite *first = &writes[candidate_index];
+        const DtIntUtilsResRequestWrite *first = &writes[candidate_index];
         uint32_t location = first->displacement;
         size_t first_size;
         size_t second_index;
@@ -400,7 +418,7 @@ int sa_analyze_stream_location_shape(
         }
         first_size = first->size_bits / CHAR_BIT;
         for (second_index = 0; second_index < write_count; ++second_index) {
-            const SaRequestWrite *second = &writes[second_index];
+            const DtIntUtilsResRequestWrite *second = &writes[second_index];
             uint64_t second_location = (uint64_t)location + first_size;
             size_t second_size;
             uint64_t path_size;
@@ -416,10 +434,10 @@ int sa_analyze_stream_location_shape(
             path_size = first_size + second_size;
             range_offset = (uint64_t)location + path_size;
             location_size = path_size + sizeof(uint64_t);
-            if (path_size < SA_STREAM_IDENTITY_SIZE || path_size > UINT32_MAX ||
+            if (path_size < DTINTUTILS_RESOURCE_MIN_STREAM_PATH_SIZE || path_size > UINT32_MAX ||
                 range_offset > UINT32_MAX || location_size > UINT32_MAX ||
                 (uint64_t)location + location_size > request_size ||
-                !sa_has_request_write(
+                !dtintutils_res_has_request_write(
                     writes, write_count, (uint32_t)range_offset, 64)) {
                 continue;
             }
@@ -430,7 +448,7 @@ int sa_analyze_stream_location_shape(
                 if (writes[flag_index].size_bits != 8) {
                     continue;
                 }
-                if (sa_callback_passes_stream_location(
+                if (dtintutils_res_callback_passes_stream_location(
                         callback_process, request_size, flag, location)) {
                     matched_location = location;
                     matched_flag = flag;
@@ -441,12 +459,11 @@ int sa_analyze_stream_location_shape(
             }
         }
     }
-    if (writes != NULL) {
-        HeapFree(GetProcessHeap(), 0, writes);
-    }
+    free(writes);
     if (match_count != 1) {
-        sa_set_error(error, error_size,
-                     "resource stream-location analysis produced %zu candidates; expected 1", match_count);
+        dtintutils_set_error(error, error_size,
+                             "resource stream-location analysis produced %zu candidates; expected 1",
+                             match_count);
         return 0;
     }
 

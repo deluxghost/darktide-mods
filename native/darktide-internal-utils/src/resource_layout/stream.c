@@ -2,14 +2,14 @@
 
 #include <limits.h>
 
-static int sa_move_file_mode(
+static int dtintutils_res_move_file_mode(
     const DtIntUtilsInstruction *instruction,
     uint32_t *mode
 ) {
     if (instruction->mnemonic != DTINTUTILS_MNEMONIC_MOV ||
         instruction->operand_count != 2 ||
         instruction->operands[0].type != DTINTUTILS_OPERAND_REGISTER ||
-        instruction->operands[0].register_id != SA_REGISTER_RDX ||
+        instruction->operands[0].register_id != DTINTUTILS_RES_REG_RDX ||
         instruction->operands[1].type != DTINTUTILS_OPERAND_IMMEDIATE ||
         instruction->operands[1].immediate > UINT8_MAX) {
         return 0;
@@ -18,7 +18,10 @@ static int sa_move_file_mode(
     return 1;
 }
 
-static int sa_stack_frame_delta(const SaFunction *function, int32_t *rbp_from_rsp) {
+static int dtintutils_res_stack_frame_delta(
+    const DtIntUtilsFunction *function,
+    int32_t *rbp_from_rsp
+) {
     const uint8_t *cursor = function->start;
     const uint8_t *limit = function->start + function->size;
     DtIntUtilsInstruction instruction;
@@ -28,16 +31,16 @@ static int sa_stack_frame_delta(const SaFunction *function, int32_t *rbp_from_rs
     uint64_t sub_before_lea = 0;
     int64_t delta;
 
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
-        SaMemoryOperand operand;
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
+        DtIntUtilsResMemoryOperand operand;
         int destination;
 
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_CALL) {
             break;
         }
-        if (sa_parse_reg_memory_instruction(
+        if (dtintutils_res_parse_reg_memory_instruction(
                 &instruction, DTINTUTILS_MNEMONIC_LEA, 1, &destination, &operand) &&
-            destination == SA_REGISTER_RBP && operand.base_register == SA_REGISTER_RSP) {
+            destination == DTINTUTILS_RES_REG_RBP && operand.base_register == DTINTUTILS_RES_REG_RSP) {
             if (found_lea) {
                 return 0;
             }
@@ -49,7 +52,7 @@ static int sa_stack_frame_delta(const SaFunction *function, int32_t *rbp_from_rs
         if (instruction.mnemonic != DTINTUTILS_MNEMONIC_SUB ||
             instruction.operand_count != 2 ||
             instruction.operands[0].type != DTINTUTILS_OPERAND_REGISTER ||
-            instruction.operands[0].register_id != SA_REGISTER_RSP ||
+            instruction.operands[0].register_id != DTINTUTILS_RES_REG_RSP ||
             instruction.operands[0].size_bits != 64) {
             continue;
         }
@@ -58,7 +61,7 @@ static int sa_stack_frame_delta(const SaFunction *function, int32_t *rbp_from_rs
             instruction.operands[1].immediate > INT32_MAX ||
             (instruction.operands[1].immediate_is_signed &&
              (int64_t)instruction.operands[1].immediate <= 0) ||
-            total_sub > INT32_MAX - instruction.operands[1].immediate) {
+            total_sub > (uint64_t)INT32_MAX - instruction.operands[1].immediate) {
             return 0;
         }
         total_sub += instruction.operands[1].immediate;
@@ -75,7 +78,7 @@ static int sa_stack_frame_delta(const SaFunction *function, int32_t *rbp_from_rs
     return 1;
 }
 
-static int sa_stack_offset(
+static int dtintutils_res_stack_offset(
     int base_register,
     int64_t displacement,
     int32_t rbp_from_rsp,
@@ -83,9 +86,9 @@ static int sa_stack_offset(
 ) {
     int64_t value;
 
-    if (base_register == SA_REGISTER_RSP) {
+    if (base_register == DTINTUTILS_RES_REG_RSP) {
         value = displacement;
-    } else if (base_register == SA_REGISTER_RBP) {
+    } else if (base_register == DTINTUTILS_RES_REG_RBP) {
         value = (int64_t)rbp_from_rsp + displacement;
     } else {
         return 0;
@@ -97,20 +100,20 @@ static int sa_stack_offset(
     return 1;
 }
 
-static int sa_find_loader_derivation(
+static int dtintutils_res_find_loader_derivation(
     const uint8_t *function_start,
     const uint8_t *call_address,
     int manager_register,
     uint32_t *manager_offset,
     uint32_t *subobject_offset
 ) {
-    const uint8_t *cursor = sa_after_last_call(function_start, call_address);
-    uint32_t manager_offsets[SA_X64_REGISTER_COUNT] = {0};
-    int has_manager_offset[SA_X64_REGISTER_COUNT] = {0};
+    const uint8_t *cursor = dtintutils_res_after_last_call(function_start, call_address);
+    uint32_t manager_offsets[DTINTUTILS_RES_X64_REG_COUNT] = {0};
+    int has_manager_offset[DTINTUTILS_RES_X64_REG_COUNT] = {0};
     DtIntUtilsInstruction instruction;
     size_t matches = 0;
 
-    while (sa_next_instruction(&cursor, call_address, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, call_address, &instruction)) {
         int propagated_register = -1;
         uint32_t propagated_offset = 0;
         int base_register = -1;
@@ -121,7 +124,7 @@ static int sa_find_loader_derivation(
             instruction.operand_count == 2 &&
             instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
             instruction.operands[0].register_id >= 0 &&
-            instruction.operands[0].register_id < SA_X64_REGISTER_COUNT) {
+            instruction.operands[0].register_id < DTINTUTILS_RES_X64_REG_COUNT) {
             const DtIntUtilsOperand *source = &instruction.operands[1];
 
             propagated_register = instruction.operands[0].register_id;
@@ -134,7 +137,7 @@ static int sa_find_loader_derivation(
             } else if (source->type == DTINTUTILS_OPERAND_REGISTER &&
                        source->size_bits == 64 &&
                        source->register_id >= 0 &&
-                       source->register_id < SA_X64_REGISTER_COUNT &&
+                       source->register_id < DTINTUTILS_RES_X64_REG_COUNT &&
                        has_manager_offset[source->register_id]) {
                 propagated_offset = manager_offsets[source->register_id];
             } else {
@@ -145,17 +148,17 @@ static int sa_find_loader_derivation(
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_ADD &&
             instruction.operand_count == 2 &&
             instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
-            instruction.operands[0].register_id == SA_REGISTER_R8 &&
+            instruction.operands[0].register_id == DTINTUTILS_RES_REG_R8 &&
             instruction.operands[0].size_bits == 64 &&
             instruction.operands[1].type == DTINTUTILS_OPERAND_IMMEDIATE) {
-            base_register = SA_REGISTER_R8;
+            base_register = DTINTUTILS_RES_REG_R8;
             if (instruction.operands[1].immediate <= INT64_MAX) {
                 adjustment = (int64_t)instruction.operands[1].immediate;
             }
         } else if (instruction.mnemonic == DTINTUTILS_MNEMONIC_LEA &&
                    instruction.operand_count == 2 &&
                    instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
-                   instruction.operands[0].register_id == SA_REGISTER_R8 &&
+                   instruction.operands[0].register_id == DTINTUTILS_RES_REG_R8 &&
                    instruction.operands[0].size_bits == 64 &&
                    instruction.operands[1].type == DTINTUTILS_OPERAND_MEMORY &&
                    instruction.operands[1].memory_index == DTINTUTILS_REGISTER_NONE) {
@@ -163,14 +166,14 @@ static int sa_find_loader_derivation(
             adjustment = instruction.operands[1].displacement;
         }
 
-        if (base_register >= 0 && base_register < SA_X64_REGISTER_COUNT &&
+        if (base_register >= 0 && base_register < DTINTUTILS_RES_X64_REG_COUNT &&
             has_manager_offset[base_register] && adjustment >= 0 && adjustment <= UINT32_MAX) {
             *manager_offset = manager_offsets[base_register];
             *subobject_offset = (uint32_t)adjustment;
             ++matches;
         }
 
-        for (register_id = 0; register_id < SA_X64_REGISTER_COUNT; ++register_id) {
+        for (register_id = 0; register_id < DTINTUTILS_RES_X64_REG_COUNT; ++register_id) {
             if (has_manager_offset[register_id] &&
                 dtintutils_instruction_writes_register(&instruction, register_id)) {
                 has_manager_offset[register_id] = 0;
@@ -184,9 +187,9 @@ static int sa_find_loader_derivation(
     return matches == 1;
 }
 
-static int sa_same_open_stream_shape(
-    const SaOpenStreamShape *left,
-    const SaOpenStreamShape *right
+static int dtintutils_res_same_open_stream_shape(
+    const DtIntUtilsResourceOpenStreamShape *left,
+    const DtIntUtilsResourceOpenStreamShape *right
 ) {
     return left->helper == right->helper &&
         left->file_system_slot == right->file_system_slot &&
@@ -198,29 +201,30 @@ static int sa_same_open_stream_shape(
         left->handle_offset == right->handle_offset;
 }
 
-static int sa_derive_open_stream(
-    const SaImage *image,
-    const SaFunction *function,
+static int dtintutils_res_derive_open_stream(
+    const DtIntUtilsModule *module,
+    const DtIntUtilsFunction *function,
     const uint8_t *candidate_helper,
-    SaOpenStreamShape *shape
+    DtIntUtilsResourceOpenStreamShape *shape
 ) {
-    int manager_registers[SA_X64_REGISTER_COUNT];
-    size_t manager_count = sa_collect_entry_registers(
-        function, SA_REGISTER_RCX, manager_registers, SA_ARRAY_COUNT(manager_registers));
+    int manager_registers[DTINTUTILS_RES_X64_REG_COUNT];
+    size_t manager_count = dtintutils_res_collect_entry_registers(
+        function, DTINTUTILS_RES_REG_RCX, manager_registers,
+        DTINTUTILS_ARRAY_COUNT(manager_registers));
     const uint8_t *cursor = function->start;
     const uint8_t *function_limit = function->start + function->size;
     const uint8_t *range_search_start = function->start;
     DtIntUtilsInstruction call_instruction;
     int32_t rbp_from_rsp;
-    SaOpenStreamShape matched = {0};
+    DtIntUtilsResourceOpenStreamShape matched = {0};
     size_t match_count = 0;
 
-    if (manager_count == 0 || manager_count > SA_ARRAY_COUNT(manager_registers) ||
-        !sa_stack_frame_delta(function, &rbp_from_rsp)) {
+    if (manager_count == 0 || manager_count > DTINTUTILS_ARRAY_COUNT(manager_registers) ||
+        !dtintutils_res_stack_frame_delta(function, &rbp_from_rsp)) {
         return 0;
     }
 
-    while (sa_next_instruction(&cursor, function_limit, &call_instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, function_limit, &call_instruction)) {
         const uint8_t *helper;
         const uint8_t *argument_cursor;
         const uint8_t *range_cursor;
@@ -248,44 +252,44 @@ static int sa_derive_open_stream(
             continue;
         }
         helper = (const uint8_t *)(uintptr_t)call_instruction.operands[0].absolute;
-        if (helper != candidate_helper || !dtintutils_is_executable_address(image, helper)) {
+        if (helper != candidate_helper || !dtintutils_is_executable_address(module, helper)) {
             continue;
         }
 
         range_cursor = range_search_start;
         range_search_start = call_instruction.address + call_instruction.length;
-        argument_cursor = sa_after_last_call(function->start, call_instruction.address);
-        while (sa_next_instruction(
+        argument_cursor = dtintutils_res_after_last_call(function->start, call_instruction.address);
+        while (dtintutils_res_next_instruction(
                 &argument_cursor, call_instruction.address, &argument)) {
             const uint8_t *target;
-            SaMemoryOperand operand;
+            DtIntUtilsResMemoryOperand operand;
             int destination;
             int32_t stack_value;
 
-            if (dtintutils_instruction_writes_register(&argument, SA_REGISTER_RDX)) {
-                saw_mode = sa_move_file_mode(&argument, &file_open_mode);
+            if (dtintutils_instruction_writes_register(&argument, DTINTUTILS_RES_REG_RDX)) {
+                saw_mode = dtintutils_res_move_file_mode(&argument, &file_open_mode);
             }
-            if (sa_parse_rip_relative(
-                    &argument, DTINTUTILS_MNEMONIC_MOV, 0, SA_REGISTER_RCX,
-                    &target, NULL) && dtintutils_is_writable_address(image, target)) {
+            if (dtintutils_res_parse_rip_relative(
+                    &argument, DTINTUTILS_MNEMONIC_MOV, 0, DTINTUTILS_RES_REG_RCX,
+                    &target, NULL) && dtintutils_is_writable_address(module, target)) {
                 file_system_target = target;
-            } else if (dtintutils_instruction_writes_register(&argument, SA_REGISTER_RCX)) {
+            } else if (dtintutils_instruction_writes_register(&argument, DTINTUTILS_RES_REG_RCX)) {
                 file_system_target = NULL;
             }
-            if (sa_parse_reg_memory_instruction(
+            if (dtintutils_res_parse_reg_memory_instruction(
                     &argument, DTINTUTILS_MNEMONIC_LEA, 1,
-                    &destination, &operand) && destination == SA_REGISTER_R9 &&
-                sa_stack_offset(
+                    &destination, &operand) && destination == DTINTUTILS_RES_REG_R9 &&
+                dtintutils_res_stack_offset(
                     operand.base_register, operand.displacement,
                     rbp_from_rsp, &stack_value)) {
                 stream_base = stack_value;
                 saw_stream_base = 1;
-            } else if (dtintutils_instruction_writes_register(&argument, SA_REGISTER_R9)) {
+            } else if (dtintutils_instruction_writes_register(&argument, DTINTUTILS_RES_REG_R9)) {
                 saw_stream_base = 0;
             }
         }
 
-        while (sa_next_instruction(&range_cursor, call_instruction.address, &argument)) {
+        while (dtintutils_res_next_instruction(&range_cursor, call_instruction.address, &argument)) {
             int32_t stack_value;
 
             if (argument.mnemonic != DTINTUTILS_MNEMONIC_MOV ||
@@ -295,7 +299,7 @@ static int sa_derive_open_stream(
                 argument.operands[1].type != DTINTUTILS_OPERAND_IMMEDIATE ||
                 (argument.operands[1].immediate != UINT32_MAX &&
                  argument.operands[1].immediate != UINT64_MAX) ||
-                !sa_stack_offset(
+                !dtintutils_res_stack_offset(
                     argument.operands[0].memory_base,
                     argument.operands[0].displacement,
                     rbp_from_rsp, &stack_value) ||
@@ -308,18 +312,18 @@ static int sa_derive_open_stream(
 
         {
             const uint8_t *result_cursor = call_instruction.address + call_instruction.length;
-            const uint8_t *result_limit = sa_before_next_call(result_cursor, function_limit);
+            const uint8_t *result_limit = dtintutils_res_before_next_call(result_cursor, function_limit);
             DtIntUtilsInstruction result;
 
-            while (sa_next_instruction(&result_cursor, result_limit, &result)) {
+            while (dtintutils_res_next_instruction(&result_cursor, result_limit, &result)) {
                 int32_t stack_value;
 
                 if (result.mnemonic != DTINTUTILS_MNEMONIC_MOV || result.operand_count != 2 ||
                     result.operands[0].type != DTINTUTILS_OPERAND_MEMORY ||
                     result.operands[0].memory_index != DTINTUTILS_REGISTER_NONE ||
                     result.operands[1].type != DTINTUTILS_OPERAND_REGISTER ||
-                    result.operands[1].register_id != SA_REGISTER_RAX ||
-                    !sa_stack_offset(
+                    result.operands[1].register_id != DTINTUTILS_RES_REG_RAX ||
+                    !dtintutils_res_stack_offset(
                         result.operands[0].memory_base, result.operands[0].displacement,
                         rbp_from_rsp, &stack_value)) {
                     continue;
@@ -345,7 +349,7 @@ static int sa_derive_open_stream(
             uint32_t candidate_loader_offset;
             uint32_t candidate_subobject_offset;
 
-            if (sa_find_loader_derivation(
+            if (dtintutils_res_find_loader_derivation(
                     function->start, call_instruction.address,
                     manager_registers[manager_index],
                     &candidate_loader_offset, &candidate_subobject_offset)) {
@@ -359,7 +363,7 @@ static int sa_derive_open_stream(
         }
 
         {
-            SaOpenStreamShape candidate = {
+            DtIntUtilsResourceOpenStreamShape candidate = {
                 .helper = helper,
                 .file_system_slot = (void **)file_system_target,
                 .loader_offset = loader_offset,
@@ -372,7 +376,7 @@ static int sa_derive_open_stream(
 
             if (match_count == 0) {
                 matched = candidate;
-            } else if (!sa_same_open_stream_shape(&matched, &candidate)) {
+            } else if (!dtintutils_res_same_open_stream_shape(&matched, &candidate)) {
                 return 0;
             }
         }
@@ -386,34 +390,34 @@ static int sa_derive_open_stream(
     return 1;
 }
 
-typedef struct {
-    const SaFunction *function;
-    SaOpenStreamShape shape;
-} SaOpenStreamContext;
+typedef struct DtIntUtilsResOpenStreamContext {
+    const DtIntUtilsFunction *function;
+    DtIntUtilsResourceOpenStreamShape shape;
+} DtIntUtilsResOpenStreamContext;
 
-static int sa_validate_open_stream_helper(
-    const SaImage *image,
+static int dtintutils_res_validate_open_stream_helper(
+    const DtIntUtilsModule *module,
     const uint8_t *candidate,
     void *context
 ) {
-    SaOpenStreamContext *stream_context = (SaOpenStreamContext *)context;
+    DtIntUtilsResOpenStreamContext *stream_context = (DtIntUtilsResOpenStreamContext *)context;
 
-    return sa_derive_open_stream(
-        image, stream_context->function, candidate, &stream_context->shape);
+    return dtintutils_res_derive_open_stream(
+        module, stream_context->function, candidate, &stream_context->shape);
 }
 
-int sa_analyze_open_stream(
-    const SaImage *image,
-    const SaFunction *function,
-    SaOpenStreamShape *shape,
+int dtintutils_resource_analyze_open_stream(
+    const DtIntUtilsModule *module,
+    const DtIntUtilsFunction *function,
+    DtIntUtilsResourceOpenStreamShape *shape,
     char *error,
     size_t error_size
 ) {
-    SaOpenStreamContext context;
+    DtIntUtilsResOpenStreamContext context;
     const uint8_t *helper;
 
-    if (image == NULL || function == NULL || shape == NULL) {
-        sa_set_error(error, error_size, "open-stream locator received a null argument");
+    if (module == NULL || function == NULL || shape == NULL) {
+        dtintutils_set_error(error, error_size, "open-stream locator received a null argument");
         return 0;
     }
     const DtIntUtilsLocatorStep steps[] = {
@@ -423,12 +427,12 @@ int sa_analyze_open_stream(
     const DtIntUtilsLocator locator = {
         "ResourceManager open-stream helper",
         steps,
-        SA_ARRAY_COUNT(steps),
+        DTINTUTILS_ARRAY_COUNT(steps),
     };
     context.function = function;
 
     if (!dtintutils_locate_unique_address_with_validator(
-            image, &locator, sa_validate_open_stream_helper, &context,
+            module, &locator, dtintutils_res_validate_open_stream_helper, &context,
             &helper, error, error_size)) {
         return 0;
     }

@@ -1,14 +1,14 @@
 #include "internal.h"
 
-static int sa_register_is_call_preserved(int register_id) {
-    return register_id == SA_REGISTER_RBX || register_id == SA_REGISTER_RSP ||
-        register_id == SA_REGISTER_RBP || register_id == SA_REGISTER_RSI ||
-        register_id == SA_REGISTER_RDI || register_id == SA_REGISTER_R12 ||
-        register_id == SA_REGISTER_R13 || register_id == SA_REGISTER_R14 ||
-        register_id == SA_REGISTER_R15;
+static int dtintutils_res_register_is_call_preserved(int register_id) {
+    return register_id == DTINTUTILS_RES_REG_RBX || register_id == DTINTUTILS_RES_REG_RSP ||
+        register_id == DTINTUTILS_RES_REG_RBP || register_id == DTINTUTILS_RES_REG_RSI ||
+        register_id == DTINTUTILS_RES_REG_RDI || register_id == DTINTUTILS_RES_REG_R12 ||
+        register_id == DTINTUTILS_RES_REG_R13 || register_id == DTINTUTILS_RES_REG_R14 ||
+        register_id == DTINTUTILS_RES_REG_R15;
 }
 
-static int sa_find_callback_arguments(
+static int dtintutils_res_find_callback_arguments(
     const uint8_t *function_start,
     const uint8_t *call_address,
     int record_register,
@@ -16,15 +16,15 @@ static int sa_find_callback_arguments(
     uint32_t *user_data_offset
 ) {
     const uint8_t *cursor = function_start;
-    int owner_aliases[SA_X64_REGISTER_COUNT] = {0};
-    int from_owner[SA_X64_REGISTER_COUNT] = {0};
+    int owner_aliases[DTINTUTILS_RES_X64_REG_COUNT] = {0};
+    int from_owner[DTINTUTILS_RES_X64_REG_COUNT] = {0};
     DtIntUtilsInstruction instruction;
     int user_data_ready = 0;
     int resource_manager_ready = 0;
 
-    owner_aliases[SA_REGISTER_RCX] = 1;
+    owner_aliases[DTINTUTILS_RES_REG_RCX] = 1;
 
-    while (sa_next_instruction(&cursor, call_address, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, call_address, &instruction)) {
         int destination_register = -1;
         int source_is_owner_alias = 0;
         int source_is_owner = 0;
@@ -35,8 +35,8 @@ static int sa_find_callback_arguments(
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_CALL) {
             user_data_ready = 0;
             resource_manager_ready = 0;
-            for (register_id = 0; register_id < SA_X64_REGISTER_COUNT; ++register_id) {
-                if (!sa_register_is_call_preserved(register_id)) {
+            for (register_id = 0; register_id < DTINTUTILS_RES_X64_REG_COUNT; ++register_id) {
+                if (!dtintutils_res_register_is_call_preserved(register_id)) {
                     owner_aliases[register_id] = 0;
                     from_owner[register_id] = 0;
                 }
@@ -48,25 +48,25 @@ static int sa_find_callback_arguments(
             instruction.operand_count == 2 &&
             instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
             instruction.operands[0].register_id >= 0 &&
-            instruction.operands[0].register_id < SA_X64_REGISTER_COUNT) {
+            instruction.operands[0].register_id < DTINTUTILS_RES_X64_REG_COUNT) {
             const DtIntUtilsOperand *destination = &instruction.operands[0];
             const DtIntUtilsOperand *source = &instruction.operands[1];
 
             destination_register = destination->register_id;
             source_is_owner_alias =
                 source->type == DTINTUTILS_OPERAND_REGISTER && source->size_bits == 64 &&
-                source->register_id >= 0 && source->register_id < SA_X64_REGISTER_COUNT &&
+                source->register_id >= 0 && source->register_id < DTINTUTILS_RES_X64_REG_COUNT &&
                 owner_aliases[source->register_id];
             source_is_owner =
                 (source->type == DTINTUTILS_OPERAND_MEMORY && source->size_bits == 64 &&
                  source->memory_index == DTINTUTILS_REGISTER_NONE && source->displacement >= 0 &&
-                 source->memory_base >= 0 && source->memory_base < SA_X64_REGISTER_COUNT &&
+                 source->memory_base >= 0 && source->memory_base < DTINTUTILS_RES_X64_REG_COUNT &&
                  owner_aliases[source->memory_base]) ||
                 (source->type == DTINTUTILS_OPERAND_REGISTER && source->size_bits == 64 &&
-                 source->register_id >= 0 && source->register_id < SA_X64_REGISTER_COUNT &&
+                 source->register_id >= 0 && source->register_id < DTINTUTILS_RES_X64_REG_COUNT &&
                  from_owner[source->register_id]);
 
-            user_data_load = destination_register == SA_REGISTER_RCX &&
+            user_data_load = destination_register == DTINTUTILS_RES_REG_RCX &&
                 destination->size_bits == 64 &&
                 source->type == DTINTUTILS_OPERAND_MEMORY &&
                 source->memory_base == record_register &&
@@ -79,16 +79,16 @@ static int sa_find_callback_arguments(
             }
         }
 
-        if (dtintutils_instruction_writes_register(&instruction, SA_REGISTER_RCX)) {
+        if (dtintutils_instruction_writes_register(&instruction, DTINTUTILS_RES_REG_RCX)) {
             user_data_ready = user_data_load;
             if (user_data_load) {
                 *user_data_offset = candidate_user_data_offset;
             }
         }
-        if (dtintutils_instruction_writes_register(&instruction, SA_REGISTER_R8)) {
-            resource_manager_ready = destination_register == SA_REGISTER_R8 && source_is_owner;
+        if (dtintutils_instruction_writes_register(&instruction, DTINTUTILS_RES_REG_R8)) {
+            resource_manager_ready = destination_register == DTINTUTILS_RES_REG_R8 && source_is_owner;
         }
-        for (register_id = 0; register_id < SA_X64_REGISTER_COUNT; ++register_id) {
+        for (register_id = 0; register_id < DTINTUTILS_RES_X64_REG_COUNT; ++register_id) {
             if (dtintutils_instruction_writes_register(&instruction, register_id)) {
                 owner_aliases[register_id] = 0;
                 from_owner[register_id] = 0;
@@ -102,9 +102,9 @@ static int sa_find_callback_arguments(
     return user_data_ready && resource_manager_ready;
 }
 
-int sa_analyze_resource_lookup_shape(
-    const SaFunction *function,
-    const SaTypeLayout *layout,
+int dtintutils_resource_analyze_lookup_shape(
+    const DtIntUtilsFunction *function,
+    const DtIntUtilsResourceTypeLayout *layout,
     uint32_t *user_data_offset,
     uint32_t *callback_offset,
     char *error,
@@ -118,13 +118,13 @@ int sa_analyze_resource_lookup_shape(
     size_t match_count = 0;
 
     if (function == NULL || layout == NULL || user_data_offset == NULL || callback_offset == NULL) {
-        sa_set_error(error, error_size, "resource-lookup callback analysis received a null argument");
+        dtintutils_set_error(error, error_size, "resource-lookup callback analysis received a null argument");
         return 0;
     }
 
     cursor = function->start;
     limit = function->start + function->size;
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         const DtIntUtilsOperand *operand;
         int64_t displacement;
         uint32_t candidate_user_data_offset;
@@ -134,7 +134,7 @@ int sa_analyze_resource_lookup_shape(
         }
         operand = &instruction.operands[0];
         if (operand->type != DTINTUTILS_OPERAND_MEMORY ||
-            operand->memory_base < 0 || operand->memory_base >= SA_X64_REGISTER_COUNT ||
+            operand->memory_base < 0 || operand->memory_base >= DTINTUTILS_RES_X64_REG_COUNT ||
             operand->memory_index != DTINTUTILS_REGISTER_NONE) {
             continue;
         }
@@ -142,7 +142,7 @@ int sa_analyze_resource_lookup_shape(
         if (displacement < (int64_t)sizeof(uint64_t) ||
             (displacement % (int64_t)sizeof(void *)) != 0 ||
             (uint64_t)displacement + sizeof(void *) > layout->record_size ||
-            !sa_find_callback_arguments(
+            !dtintutils_res_find_callback_arguments(
                 function->start, instruction.address, operand->memory_base,
                 layout->record_size, &candidate_user_data_offset)) {
             continue;
@@ -153,9 +153,9 @@ int sa_analyze_resource_lookup_shape(
     }
 
     if (match_count != 1) {
-        sa_set_error(error, error_size,
-                     "resource-lookup callback analysis produced %zu candidates; expected 1",
-                     match_count);
+        dtintutils_set_error(error, error_size,
+                             "resource-lookup callback analysis produced %zu candidates; expected 1",
+                             match_count);
         return 0;
     }
     *user_data_offset = user_data_match;

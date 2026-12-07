@@ -65,13 +65,11 @@ $RuntimePath = Join-Path $BuildDir "darktide-mechanization-runtime.dll"
 & $Gcc -shared -O2 -Wall -Wextra -Werror -static-libgcc `
     "-I$(Join-Path $ProjectRoot 'include')" `
     "-I$DtIntUtilsInclude" `
-    "-I$(Join-Path (Split-Path -Parent $ProjectRoot) 'darktide-simple-assets-runtime/internal/resource/native')" `
     (Join-Path $ProjectRoot "src\package_filter.c") `
     (Join-Path $ProjectRoot "src\rigid_unit.c") `
     (Join-Path $ProjectRoot "src\unit_resources.c") `
     (Join-Path $ProjectRoot "src\unit_engine.c") `
     (Join-Path $ProjectRoot "src\unit_material_pack.c") `
-    (Join-Path (Split-Path -Parent $ProjectRoot) 'darktide-simple-assets-runtime/internal/resource/native/layout.c') `
     $ResourceObject `
     $DtIntUtilsLibrary `
     -o $RuntimePath

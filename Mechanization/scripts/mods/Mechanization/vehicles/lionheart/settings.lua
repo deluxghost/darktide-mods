@@ -24,9 +24,9 @@ return {
 	front_min_pitch = math.rad(-40),
 	front_max_pitch = math.rad(60),
 	front_turn_speed = math.rad(35),
-	front_reload_time = 10,
-	front_shot_interval = 1,
-	front_magazine_size = 30,
+	front_reload_time = 5,
+	front_shot_interval = 0.5,
+	front_magazine_size = 60,
 	front_splash_radius = 2,
 	front_splash_fraction = 0.4,
 	front_armor = {

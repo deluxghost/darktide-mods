@@ -127,10 +127,14 @@ Valkyrie.status = function (v, time)
 		local remaining = math.max(0, v["next_" .. action] - time)
 		local rounds = v[action .. "_rounds"]
 		local reloading = rounds == 0 and remaining > 0
+		local label_name = mod:localize("hud_" .. action)
+		local capacity = Settings[action .. "_capacity"]
 		rows[#rows + 1] = {
 			action = action,
-			label = string.format("%s %d/%d", mod:localize("hud_" .. action), rounds, Settings[action .. "_capacity"]),
+			label = string.format("%s %d/%d", label_name, rounds, capacity),
+			label_reference = string.format("%s %d/%d", label_name, capacity, capacity),
 			text = remaining == 0 and mod:localize("hud_ready") or mod:localize(reloading and "hud_reload" or "hud_cooldown", remaining),
+			text_reference = mod:localize("hud_reload", Settings[action .. "_reload"]),
 			progress = math.clamp(1 - remaining / Settings[action .. (reloading and "_reload" or "_interval")], 0, 1),
 		}
 	end

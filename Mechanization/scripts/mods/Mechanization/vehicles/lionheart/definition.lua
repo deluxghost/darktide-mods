@@ -43,11 +43,12 @@ local Lionheart = {
 		tick_interval = 0.35,
 		stagger_power = 750, -- Fixed native impact before armor.
 	},
+	max_ogryns = 1,
 	seats = {
 		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = true, actions = { "main", "front" } },
 		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = false, actions = { "main" } },
-		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = false, actions = { "front" } },
-		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = false, actions = {} },
+		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = false, allow_ogryn = true, actions = {} },
+		{ position = { 0, 0, 1 }, yaw = 0, visible = false, protected = true, movement = false, allow_ogryn = true, actions = {} },
 	},
 	actions = {
 		main = "action_one_hold",
@@ -145,10 +146,13 @@ local function weapon_status (v, weapon, time)
 		state = mod:localize(reloading and "hud_reload" or "hud_cooldown", remaining)
 	end
 
+	local label_name = mod:localize(weapon.label)
 	return {
 		action = weapon.action,
-		label = string.format("%s %d/%d", mod:localize(weapon.label), rounds, weapon.capacity),
+		label = string.format("%s %d/%d", label_name, rounds, weapon.capacity),
+		label_reference = string.format("%s %d/%d", label_name, weapon.capacity, weapon.capacity),
 		text = state,
+		text_reference = mod:localize("hud_reload", weapon.reload),
 		progress = math.clamp(1 - remaining / (reloading and weapon.reload or weapon.interval), 0, 1),
 	}
 end
@@ -156,7 +160,7 @@ end
 local STATUS_WEAPONS = {
 	{
 		action = "main",
-		label = "hud_main",
+		label = "hud_cannon",
 		rounds = "rounds",
 		ready_at = "next_shot",
 		capacity = Settings.magazine_size,
@@ -165,7 +169,7 @@ local STATUS_WEAPONS = {
 	},
 	{
 		action = "front",
-		label = "hud_front",
+		label = "hud_lascannon",
 		rounds = "front_rounds",
 		ready_at = "next_front_shot",
 		capacity = Settings.front_magazine_size,

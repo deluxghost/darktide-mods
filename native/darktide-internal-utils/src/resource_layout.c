@@ -1,0 +1,8 @@
+#include "resource_layout/instructions.c"
+#include "resource_layout/type.c"
+#include "resource_layout/manager.c"
+#include "resource_layout/queue.c"
+#include "resource_layout/queue_read.c"
+#include "resource_layout/stream.c"
+#include "resource_layout/stream_path.c"
+#include "resource_layout/resource_lookup.c"

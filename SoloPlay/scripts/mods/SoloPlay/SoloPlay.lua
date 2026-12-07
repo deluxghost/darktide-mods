@@ -1,6 +1,7 @@
 local mod = get_mod("SoloPlay")
 local Promise = require("scripts/foundation/utilities/promise")
 local MissionTemplates = require("scripts/settings/mission/mission_templates")
+local CircumstanceTemplates = require("scripts/settings/circumstance/circumstance_templates")
 local DangerSettings = require("scripts/settings/difficulty/danger_settings")
 local DANGER_LEVELS = DangerSettings.danger_levels
 local MatchmakingConstants = require("scripts/settings/network/matchmaking_constants")
@@ -15,6 +16,26 @@ local UISoundEvents = require("scripts/settings/ui/ui_sound_events")
 local WwiseGameSyncSettings = require("scripts/settings/wwise_game_sync/wwise_game_sync_settings")
 local ExpeditionLevelsLoader = require("scripts/loading/loaders/expedition_levels_loader")
 local SoloPlaySettings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
+
+if mod:get("havoc_circumstances") == nil then
+	local first, second = mod:get("havoc_circumstance1"), mod:get("havoc_circumstance2")
+	if first ~= nil or second ~= nil then
+		local valid = SoloPlaySettings.order.havoc_circumstances
+		local selected = {}
+		if table.array_contains(valid, first) then
+			selected[#selected + 1] = first
+		end
+		if second ~= first and table.array_contains(valid, second) then
+			selected[#selected + 1] = second
+		end
+		mod:set("havoc_circumstances", selected)
+	end
+end
+
+local expedition_config = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/expedition_config")
+mod.expedition_config = expedition_config
+local mission_seed = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/mission_seed")
+mod.mission_seed = mission_seed
 
 local HOST_TYPES = MatchmakingConstants.HOST_TYPES
 local DISTRIBUTION_TYPES = PickupSettings.distribution_types
@@ -74,14 +95,6 @@ mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/mission_brief")
 mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/system_menu")
 mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/workarounds/workarounds")
 
-mod.parse_mission_params = function (mission_name_value)
-	local parts = string.split(mission_name_value, "|")
-	if #parts < 2 then
-		return parts[1], ""
-	end
-	return parts[1], parts[2]
-end
-
 local function _mission_giver_vo_override(mission_name, selected_mission_giver)
 	if selected_mission_giver ~= "default" then
 		return selected_mission_giver
@@ -94,18 +107,24 @@ local function _mission_giver_vo_override(mission_name, selected_mission_giver)
 	return mission_brief_vo.vo_profile or "sergeant_a"
 end
 
-mod.gen_normal_mission_context = function ()
-	local mission_name, params = mod.parse_mission_params(mod:get("choose_mission"))
-	local difficulty = DANGER_LEVELS[mod:get("choose_difficulty")]
-	local mission_context = {
+local function shared_difficulty_context(mission_name)
+	local difficulty = DANGER_LEVELS[mod:get("choose_difficulty")] or DANGER_LEVELS[3]
+	return {
 		mission_name = mission_name,
 		challenge = difficulty.challenge,
 		resistance = difficulty.resistance,
-		circumstance_name = mod:get("choose_circumstance"),
-		side_mission = mod:get("choose_side_mission"),
-		mission_giver_vo_override = _mission_giver_vo_override(mission_name, mod:get("choose_mission_giver")),
-		custom_params = params,
 	}
+end
+
+mod.gen_normal_mission_context = function ()
+	local mission_name = mod:get("choose_mission")
+	if not SoloPlaySettings.loc.missions[mission_name] then
+		mission_name = SoloPlaySettings.order.missions[1]
+	end
+	local mission_context = shared_difficulty_context(mission_name)
+	mission_context.circumstance_name = mod:get("choose_circumstance") or "default"
+	mission_context.side_mission = mod:get("choose_side_mission") or "default"
+	mission_context.mission_giver_vo_override = _mission_giver_vo_override(mission_name, mod:get("choose_mission_giver"))
 	for map_name, override in pairs(SoloPlaySettings.context_override) do
 		if mission_context.mission_name == map_name then
 			for key, settings in pairs(override) do
@@ -116,8 +135,23 @@ mod.gen_normal_mission_context = function ()
 	return mission_context
 end
 
+mod.gen_mortis_mission_context = function ()
+	local island = mod:get("choose_mortis_island")
+	mod:set("_horde_selected_island", SoloPlaySettings.loc.mortis_islands[island] and island or "")
+	return shared_difficulty_context("psykhanium")
+end
+
+mod.gen_expedition_mission_context = function ()
+	local context = shared_difficulty_context("exp_wastes")
+	expedition_config.apply_context(context)
+	return context
+end
+
 mod.gen_havoc_mission_context = function ()
-	local rank = mod:get("havoc_difficulty")
+	local raw_rank = mod:get("havoc_difficulty")
+	local rank = (type(raw_rank) == "number" and raw_rank == raw_rank and raw_rank >= 1 and raw_rank < math.huge and raw_rank == math.floor(raw_rank))
+			and raw_rank
+		or 16
 	local challenge, resistance
 	if rank <= 10 then
 		challenge = 3
@@ -133,36 +167,46 @@ mod.gen_havoc_mission_context = function ()
 		resistance = 5
 	end
 
-	local mission, params = mod.parse_mission_params(mod:get("havoc_mission"))
-	local faction = mod:get("havoc_faction")
-	local circumstance1 = mod:get("havoc_circumstance1")
-	local circumstance2 = mod:get("havoc_circumstance2")
+	local mission = mod:get("havoc_mission")
+	if not table.array_contains(SoloPlaySettings.order.havoc_missions, mission) then
+		mission = SoloPlaySettings.order.havoc_missions[1]
+	end
+	local faction = mod:get("havoc_faction") or "mixed"
 	local theme_circumstance = mod:get("havoc_theme_circumstance")
 	local difficulty_circumstance = mod:get("havoc_difficulty_circumstance")
-	local theme = SoloPlaySettings.lookup.theme_of_circumstances[theme_circumstance]
+	local theme = SoloPlaySettings.lookup.theme_of_circumstances[theme_circumstance] or "default"
 
 	local chosen_circumstances_table = {}
-	if circumstance1 ~= "default" then
-		chosen_circumstances_table[#chosen_circumstances_table+1] = circumstance1
+	local seen = {}
+	local function append(name)
+		if type(name) == "string" and name ~= "" and name ~= "default" and not seen[name] then
+			seen[name] = true
+			chosen_circumstances_table[#chosen_circumstances_table + 1] = name
+		end
 	end
-	if circumstance2 ~= "default" and circumstance2 ~= circumstance1 then
-		chosen_circumstances_table[#chosen_circumstances_table+1] = circumstance2
+	local selected = mod:get("havoc_circumstances")
+	if type(selected) == "table" then
+		for _, name in ipairs(selected) do
+			if CircumstanceTemplates[name] and not SoloPlaySettings.invalid_circumstances[name] then
+				append(name)
+			end
+		end
 	end
-	if theme_circumstance ~= "default" then
-		chosen_circumstances_table[#chosen_circumstances_table+1] = theme_circumstance
+	if theme ~= "default" then
+		append(theme_circumstance)
 	end
-	if difficulty_circumstance ~= "default" then
-		chosen_circumstances_table[#chosen_circumstances_table+1] = difficulty_circumstance
+	if CircumstanceTemplates[difficulty_circumstance] and not SoloPlaySettings.invalid_circumstances[difficulty_circumstance] then
+		append(difficulty_circumstance)
 	end
 	-- Keep empty lists between semicolons; the native splitter drops empty fields but parses ":" as an empty list.
 	local chosen_circumstances = #chosen_circumstances_table > 0 and table.concat(chosen_circumstances_table, ":") or ":"
 
 	local chosen_modifiers_table = {}
-	for modifier_name in pairs(SoloPlaySettings.lookup.havoc_modifiers_max_level) do
+	for modifier_name, max_level in pairs(SoloPlaySettings.lookup.havoc_modifiers_max_level) do
 		local modifier_id = NetworkLookup.havoc_modifiers[modifier_name]
-		local level = mod:get("havoc_modifier_" .. modifier_name) or 0
-		if level > 0 then
-			chosen_modifiers_table[#chosen_modifiers_table+1] = string.format("%d.%d", modifier_id, level)
+		local level = mod:get("havoc_modifier_" .. modifier_name)
+		if type(level) == "number" and level == level and level > 0 and level < math.huge and level == math.floor(level) then
+			chosen_modifiers_table[#chosen_modifiers_table + 1] = string.format("%d.%d", modifier_id, math.min(level, max_level))
 		end
 	end
 	local chosen_modifiers = #chosen_modifiers_table > 0 and table.concat(chosen_modifiers_table, ":") or ":"
@@ -175,7 +219,6 @@ mod.gen_havoc_mission_context = function ()
 		resistance = resistance,
 		mission_giver_vo_override = _mission_giver_vo_override(mission, mod:get("havoc_mission_giver")),
 		havoc_data = data,
-		custom_params = params,
 	}
 	return mission_context
 end
@@ -275,6 +318,19 @@ mod:hook(ExpeditionLevelsLoader, "is_loading_done", function (func, self)
 	return func(self)
 end)
 
+local context_generators = {
+	normal = mod.gen_normal_mission_context,
+	mortis = mod.gen_mortis_mission_context,
+	havoc = mod.gen_havoc_mission_context,
+	expedition = mod.gen_expedition_mission_context,
+}
+
+local function prepare_mission(mode)
+	local mission_context = (context_generators[mode] or context_generators.normal)()
+	local mission_name = mission_context.mission_name
+	return mission_context, MissionTemplates[mission_name].mechanism_name
+end
+
 local main_menu_want_solo_play = nil
 local main_menu_waiting_transition = false
 
@@ -292,18 +348,7 @@ mod:hook(CLASS.StateMainMenu, "update", function (func, self, main_dt, main_t)
 			local mode = main_menu_want_solo_play
 			main_menu_want_solo_play = nil
 
-			local mission_context = {}
-			if mode == "havoc" then
-				mission_context = mod.gen_havoc_mission_context()
-			else
-				mission_context = mod.gen_normal_mission_context()
-			end
-			local mission_settings = MissionTemplates[mission_context.mission_name]
-			local mechanism_name = mission_settings.mechanism_name
-
-			if mission_context.custom_params and SoloPlaySettings.custom_params_handlers[mission_context.mission_name] then
-				SoloPlaySettings.custom_params_handlers[mission_context.mission_name](mission_context.mission_name, mission_context.custom_params)
-			end
+			local mission_context, mechanism_name = prepare_mission(mode)
 
 			Managers.multiplayer_session:boot_singleplayer_session()
 			Managers.mechanism:change_mechanism(mechanism_name, mission_context)
@@ -353,6 +398,7 @@ mod.can_start_game = function ()
 end
 
 mod.start_game = function (mode)
+	mode = mode or "normal"
 	if not mod.can_start_game() then
 		mod:notify(mod:localize("msg_not_in_hub_or_mission"))
 		return
@@ -364,18 +410,7 @@ mod.start_game = function (mode)
 		return
 	end
 
-	local mission_context
-	if mode == "havoc" then
-		mission_context = mod.gen_havoc_mission_context()
-	else
-		mission_context = mod.gen_normal_mission_context()
-	end
-	local mission_settings = MissionTemplates[mission_context.mission_name]
-	local mechanism_name = mission_settings.mechanism_name
-
-	if mission_context.custom_params and SoloPlaySettings.custom_params_handlers[mission_context.mission_name] then
-		SoloPlaySettings.custom_params_handlers[mission_context.mission_name](mission_context.mission_name, mission_context.custom_params)
-	end
+	local mission_context, mechanism_name = prepare_mission(mode)
 
 	Managers.multiplayer_session:reset("Hosting SoloPlay session")
 	Managers.multiplayer_session:boot_singleplayer_session()
@@ -397,12 +432,18 @@ mod.start_game = function (mode)
 	end)
 end
 
+local custom_tabs = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/custom_tabs")
+mod._custom_tabs = custom_tabs
+mod.register_tab = custom_tabs.register
+mod.unregister_tab = custom_tabs.unregister
+
 mod:add_require_path("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/soloplay_mod_view")
 mod:register_view({
 	view_name = "soloplay_mod_view",
 	view_settings = {
 		package = {
 			"packages/ui/views/inventory_view/inventory_view",
+			"packages/ui/views/mission_board_view/mission_board_view",
 		},
 		init_view_function = function (ingame_ui_context)
 			return true
@@ -436,9 +477,9 @@ mod:register_view({
 	},
 })
 
-mod.open_solo_view = function ()
+mod.open_solo_view = function (initial_page)
 	if not Managers.ui:view_instance("soloplay_mod_view") then
-		Managers.ui:open_view("soloplay_mod_view", nil, nil, nil, nil, {})
+		Managers.ui:open_view("soloplay_mod_view", nil, nil, nil, nil, initial_page and { page = initial_page } or {})
 	end
 end
 
@@ -448,7 +489,7 @@ mod.keybind_open_solo_view = function ()
 	end
 end
 
-mod.keybind_open_inventory = function()
+mod.keybind_open_inventory = function ()
 	if Managers.ui:chat_using_input() then
 		return
 	end

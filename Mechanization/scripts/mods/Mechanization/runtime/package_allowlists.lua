@@ -2,7 +2,7 @@
 return {
 	barber_both = {
 		name = "content/levels/ui/barber_character_mindwipe/barber_character_mindwipe",
-		-- 324 -> 13 in-manifest items (material:6, particles:1, texture:6)
+		-- 325 -> 13 in-manifest items (material:6, particles:1, texture:6)
 		-- root particles: content/fx/particles/environment/smoke_cooling_ground_directional_thin
 		allowlist = {
 			{ "eac0b497876adedf", "501e7185de1d56de" }, -- material
@@ -22,7 +22,7 @@ return {
 	},
 	camera_goliath = {
 		name = "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
-		-- 427 -> 12 in-manifest items (wwise_event:1, wwise_stream:11)
+		-- 428 -> 12 in-manifest items (wwise_event:1, wwise_stream:11)
 		-- root wwise_event: wwise/events/world/play_tank_mission_engine_loop
 		allowlist = {
 			{ "aabdd317b58dfc8a", "b5b5fa63ad2bd28f" }, -- wwise_event: wwise/events/world/play_tank_mission_engine_loop
@@ -41,7 +41,7 @@ return {
 	},
 	camera_lionheart = {
 		name = "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
-		-- 427 -> 116 in-manifest items (animation:4, bones:1, flow:1, ies:1, material:33, particles:3, state_machine:1, texture:46, unit:1, wwise_event:4, wwise_stream:21)
+		-- 428 -> 117 in-manifest items (animation:4, bones:1, flow:1, ies:1, material:33, particles:3, state_machine:1, texture:47, unit:1, wwise_event:4, wwise_stream:21)
 		-- root wwise_event: wwise/events/world/play_tank_mission_engine_loop
 		-- root wwise_event: wwise/events/world/play_tank_mission_turret_fire
 		-- root wwise_event: wwise/events/world/play_tank_mission_turret_move_start
@@ -107,6 +107,7 @@ return {
 			{ "cd4238c6a0c69e32", "33c85f1d0200278d" }, -- texture
 			{ "cd4238c6a0c69e32", "3c4347695e4e79fc" }, -- texture
 			{ "cd4238c6a0c69e32", "3fc33c31c213fa74" }, -- texture
+			{ "cd4238c6a0c69e32", "42b3ba66a1bf8cf8" }, -- texture
 			{ "cd4238c6a0c69e32", "453dcbca530a5fbb" }, -- texture
 			{ "cd4238c6a0c69e32", "458f6fbe91cb4035" }, -- texture
 			{ "cd4238c6a0c69e32", "45a7c6d858a65270" }, -- texture
@@ -169,7 +170,7 @@ return {
 	},
 	vehicle_lens = {
 		name = "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
-		-- 427 -> 2 in-manifest items (material:2)
+		-- 428 -> 2 in-manifest items (material:2)
 		-- root material: content/environment/artsets/imperial/materials/emissives/basic_il_white_01
 		allowlist = {
 			{ "eac0b497876adedf", "0854a84c2fdb965e" }, -- material: content/environment/artsets/imperial/materials/emissives/basic_il_white_01
@@ -178,7 +179,7 @@ return {
 	},
 	wolfquad = {
 		name = "content/levels/expeditions/opportunities/wastes/op_48m_power_station_002/world",
-		-- 316 -> 30 in-manifest items (material:14, texture:14, unit:2)
+		-- 317 -> 30 in-manifest items (material:14, texture:14, unit:2)
 		-- root unit: content/environment/artsets/imperial/global/props/machinery/genestealer_quadbike/genestealer_quadbike_01
 		-- root unit: content/environment/artsets/imperial/global/props/machinery/genestealer_quadbike/genestealer_tyre_01
 		allowlist = {
@@ -216,7 +217,7 @@ return {
 	},
 	dozer = {
 		name = "content/levels/horde/missions/mission_psykhanium",
-		-- 4886 -> 60 in-manifest items (material:23, texture:34, unit:3)
+		-- 4900 -> 61 in-manifest items (material:23, texture:35, unit:3)
 		-- root unit: content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_01
 		-- root unit: content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_02
 		-- root unit: content/environment/artsets/imperial/global/props/details/cogskull_01/cogskull_01
@@ -253,6 +254,7 @@ return {
 			{ "cd4238c6a0c69e32", "1a5eb09fc0a2d75a" }, -- texture
 			{ "cd4238c6a0c69e32", "241905d8bad91aac" }, -- texture
 			{ "cd4238c6a0c69e32", "3007cb673754b45e" }, -- texture
+			{ "cd4238c6a0c69e32", "42b3ba66a1bf8cf8" }, -- texture
 			{ "cd4238c6a0c69e32", "458f6fbe91cb4035" }, -- texture
 			{ "cd4238c6a0c69e32", "468be6d213b25718" }, -- texture
 			{ "cd4238c6a0c69e32", "473e9d3eaf42ab06" }, -- texture
@@ -281,6 +283,188 @@ return {
 			{ "e0a48d0be9a7453f", "90f594ed9aa120a6" }, -- unit: content/environment/artsets/imperial/global/props/details/cogskull_01/cogskull_01
 			{ "e0a48d0be9a7453f", "a3a3b3c0612803ba" }, -- unit: content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_02
 			{ "e0a48d0be9a7453f", "ed09441eddaa747c" }, -- unit: content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_01
+		},
+	},
+	camera_demolisher = {
+		name = "content/levels/cinematics/c_cams/c_cam_no_mans_land/world",
+		-- 428 -> 36 in-manifest items (material:5, particles:1, texture:5, wwise_event:4, wwise_stream:21)
+		-- root wwise_event: wwise/events/world/play_tank_mission_engine_loop
+		-- root wwise_event: wwise/events/world/play_tank_mission_turret_fire
+		-- root wwise_event: wwise/events/world/play_tank_mission_turret_move_start
+		-- root wwise_event: wwise/events/world/play_tank_mission_turret_move_stop
+		-- root particles: content/fx/particles/environment/no_mans_land/tank_muzzle_flash
+		allowlist = {
+			{ "eac0b497876adedf", "2f21740add5b15e3" }, -- material
+			{ "eac0b497876adedf", "5b3a87068eef642f" }, -- material
+			{ "eac0b497876adedf", "697df6fe91f716f8" }, -- material
+			{ "eac0b497876adedf", "9414051ce30329af" }, -- material
+			{ "eac0b497876adedf", "d57e899f2ef26db3" }, -- material
+			{ "a8193123526fad64", "6c52dd629700e493" }, -- particles: content/fx/particles/environment/no_mans_land/tank_muzzle_flash
+			{ "cd4238c6a0c69e32", "034dea2433bc2182" }, -- texture
+			{ "cd4238c6a0c69e32", "2a94e0294cc26ced" }, -- texture
+			{ "cd4238c6a0c69e32", "94bfb1d2dba31185" }, -- texture
+			{ "cd4238c6a0c69e32", "c63b8ad7d7723361" }, -- texture
+			{ "cd4238c6a0c69e32", "eed03eaf0688b876" }, -- texture
+			{ "aabdd317b58dfc8a", "b57fb1d7d0c3f19c" }, -- wwise_event: wwise/events/world/play_tank_mission_turret_move_stop
+			{ "aabdd317b58dfc8a", "b5b5fa63ad2bd28f" }, -- wwise_event: wwise/events/world/play_tank_mission_engine_loop
+			{ "aabdd317b58dfc8a", "c12fb0aae8503e08" }, -- wwise_event: wwise/events/world/play_tank_mission_turret_fire
+			{ "aabdd317b58dfc8a", "efa7a1e2a1e345b2" }, -- wwise_event: wwise/events/world/play_tank_mission_turret_move_start
+			{ "504b55235d21440e", "12ab11d41d6d259e" }, -- wwise_stream: wwise/156231698
+			{ "504b55235d21440e", "165256856c0a0c9f" }, -- wwise_stream: wwise/521835366
+			{ "504b55235d21440e", "25cea72cdc72561e" }, -- wwise_stream: wwise/613142851
+			{ "504b55235d21440e", "28ce75472ab8f77e" }, -- wwise_stream: wwise/346331307
+			{ "504b55235d21440e", "2de6e333c0825cee" }, -- wwise_stream: wwise/140872143
+			{ "504b55235d21440e", "395dab7ec39524f1" }, -- wwise_stream: wwise/957523287
+			{ "504b55235d21440e", "56ea42decf293b1c" }, -- wwise_stream: wwise/477192440
+			{ "504b55235d21440e", "571344acd62af461" }, -- wwise_stream: wwise/761806188
+			{ "504b55235d21440e", "60c5c554172bb02b" }, -- wwise_stream: wwise/164049597
+			{ "504b55235d21440e", "7c9a39221bda57a6" }, -- wwise_stream: wwise/208986179
+			{ "504b55235d21440e", "7f5ea670561f67b0" }, -- wwise_stream: wwise/959284458
+			{ "504b55235d21440e", "848052714257847e" }, -- wwise_stream: wwise/608659758
+			{ "504b55235d21440e", "963aafaea93001ee" }, -- wwise_stream: wwise/612237937
+			{ "504b55235d21440e", "a1aec0087d1b733b" }, -- wwise_stream: wwise/260113092
+			{ "504b55235d21440e", "a4ee17820b5c69ca" }, -- wwise_stream: wwise/45058157
+			{ "504b55235d21440e", "ac562c6ff6d6ace0" }, -- wwise_stream: wwise/5868758
+			{ "504b55235d21440e", "af5579fdbde7e21e" }, -- wwise_stream: wwise/1037971434
+			{ "504b55235d21440e", "ccef48a68a3fb29c" }, -- wwise_stream: wwise/1061670823
+			{ "504b55235d21440e", "d61c72f27530cc1c" }, -- wwise_stream: wwise/251015238
+			{ "504b55235d21440e", "e08f156c617be540" }, -- wwise_stream: wwise/612937641
+			{ "504b55235d21440e", "feba7106fbe238cd" }, -- wwise_stream: wwise/57358310
+		},
+	},
+	demolisher = {
+		name = "content/levels/transit/missions/mission_km_station",
+		-- 6478 -> 61 in-manifest items (material:21, texture:39, unit:1)
+		-- root unit: @21dac8219c9ec07e
+		allowlist = {
+			{ "eac0b497876adedf", "30a69a1e1533040f" }, -- material
+			{ "eac0b497876adedf", "4c350f3a186b9098" }, -- material
+			{ "eac0b497876adedf", "50a5f61545497fda" }, -- material
+			{ "eac0b497876adedf", "52e65332dd3b0654" }, -- material
+			{ "eac0b497876adedf", "5caad4888b29504d" }, -- material
+			{ "eac0b497876adedf", "6338fcbda2d49d0a" }, -- material
+			{ "eac0b497876adedf", "699f6e8d07891a10" }, -- material
+			{ "eac0b497876adedf", "72dd0e4db70103ce" }, -- material
+			{ "eac0b497876adedf", "76417c9efd8c575f" }, -- material
+			{ "eac0b497876adedf", "85df77861294f6fa" }, -- material
+			{ "eac0b497876adedf", "9dd541925127c2d2" }, -- material
+			{ "eac0b497876adedf", "a148be5da88e953d" }, -- material
+			{ "eac0b497876adedf", "a570734470cac8a6" }, -- material
+			{ "eac0b497876adedf", "ab6c556070e1c96b" }, -- material
+			{ "eac0b497876adedf", "bb8bf67f6b7a17b4" }, -- material
+			{ "eac0b497876adedf", "c06d7a5d7ea1d64d" }, -- material
+			{ "eac0b497876adedf", "cfe7f61e8e475a1a" }, -- material
+			{ "eac0b497876adedf", "e04dba68a38d1429" }, -- material
+			{ "eac0b497876adedf", "eb0668b27e4a419a" }, -- material
+			{ "eac0b497876adedf", "eba5d203d733a235" }, -- material
+			{ "eac0b497876adedf", "fca4919a8f02c7c0" }, -- material
+			{ "cd4238c6a0c69e32", "015041ab79782558" }, -- texture
+			{ "cd4238c6a0c69e32", "032acbeda6d442e0" }, -- texture
+			{ "cd4238c6a0c69e32", "050c7a5dfa2187b1" }, -- texture
+			{ "cd4238c6a0c69e32", "0c6b50524123972d" }, -- texture
+			{ "cd4238c6a0c69e32", "0ec596f51da53432" }, -- texture
+			{ "cd4238c6a0c69e32", "1a5eb09fc0a2d75a" }, -- texture
+			{ "cd4238c6a0c69e32", "3007cb673754b45e" }, -- texture
+			{ "cd4238c6a0c69e32", "3aead3513236f59e" }, -- texture
+			{ "cd4238c6a0c69e32", "3c4347695e4e79fc" }, -- texture
+			{ "cd4238c6a0c69e32", "3fc33c31c213fa74" }, -- texture
+			{ "cd4238c6a0c69e32", "42b3ba66a1bf8cf8" }, -- texture
+			{ "cd4238c6a0c69e32", "458f6fbe91cb4035" }, -- texture
+			{ "cd4238c6a0c69e32", "468be6d213b25718" }, -- texture
+			{ "cd4238c6a0c69e32", "473e9d3eaf42ab06" }, -- texture
+			{ "cd4238c6a0c69e32", "5bf041b96efc30ff" }, -- texture
+			{ "cd4238c6a0c69e32", "5c2d4a55058a43db" }, -- texture
+			{ "cd4238c6a0c69e32", "6ae852472b62d160" }, -- texture
+			{ "cd4238c6a0c69e32", "6c06323149ef0d3f" }, -- texture
+			{ "cd4238c6a0c69e32", "6c497925d5eaf31e" }, -- texture
+			{ "cd4238c6a0c69e32", "6d9825ca15c85d5e" }, -- texture
+			{ "cd4238c6a0c69e32", "762dcfc1c86427ad" }, -- texture
+			{ "cd4238c6a0c69e32", "7a5e8c3617e3f3ca" }, -- texture
+			{ "cd4238c6a0c69e32", "8ed98b9206facad8" }, -- texture
+			{ "cd4238c6a0c69e32", "906c66f97e111ab3" }, -- texture
+			{ "cd4238c6a0c69e32", "a1f40a83366a62ce" }, -- texture
+			{ "cd4238c6a0c69e32", "a361518757b961f3" }, -- texture
+			{ "cd4238c6a0c69e32", "a7d44760ae614bda" }, -- texture
+			{ "cd4238c6a0c69e32", "a8c34b040dda9dfc" }, -- texture
+			{ "cd4238c6a0c69e32", "af169fc7920304b7" }, -- texture
+			{ "cd4238c6a0c69e32", "b208532c9b4030ed" }, -- texture
+			{ "cd4238c6a0c69e32", "b621b6dbd7d91e9a" }, -- texture
+			{ "cd4238c6a0c69e32", "b9ab8d9c97650a6d" }, -- texture
+			{ "cd4238c6a0c69e32", "bd3931e4b5fff41b" }, -- texture
+			{ "cd4238c6a0c69e32", "c0109fa2f0d7871f" }, -- texture
+			{ "cd4238c6a0c69e32", "d633858c195ed07a" }, -- texture
+			{ "cd4238c6a0c69e32", "deca1bae659e1dec" }, -- texture
+			{ "cd4238c6a0c69e32", "df9620bdf011e15f" }, -- texture
+			{ "cd4238c6a0c69e32", "ec49fc0b5696ec8a" }, -- texture
+			{ "cd4238c6a0c69e32", "f05b5a88cbb9bb70" }, -- texture
+			{ "e0a48d0be9a7453f", "21dac8219c9ec07e" }, -- unit
+		},
+	},
+	chimera = {
+		name = "content/levels/operations/no_mans_land/missions/mission_op_no_mans_land",
+		-- 4807 -> 36 in-manifest items (material:17, texture:18, unit:1)
+		-- root unit: @853bdcf7c814dfbb
+		allowlist = {
+			{ "eac0b497876adedf", "004f18ea1d0cf327" }, -- material
+			{ "eac0b497876adedf", "090a714bdc55173d" }, -- material
+			{ "eac0b497876adedf", "127a5a261f73880e" }, -- material
+			{ "eac0b497876adedf", "265cb4e0bb401c5d" }, -- material
+			{ "eac0b497876adedf", "4c350f3a186b9098" }, -- material
+			{ "eac0b497876adedf", "5caad4888b29504d" }, -- material
+			{ "eac0b497876adedf", "6338fcbda2d49d0a" }, -- material
+			{ "eac0b497876adedf", "76417c9efd8c575f" }, -- material
+			{ "eac0b497876adedf", "a148be5da88e953d" }, -- material
+			{ "eac0b497876adedf", "a52c88b47c3fb562" }, -- material
+			{ "eac0b497876adedf", "a570734470cac8a6" }, -- material
+			{ "eac0b497876adedf", "abc404f49d7352b6" }, -- material
+			{ "eac0b497876adedf", "c06d7a5d7ea1d64d" }, -- material
+			{ "eac0b497876adedf", "c9e8eb80644af7dd" }, -- material
+			{ "eac0b497876adedf", "cfe7f61e8e475a1a" }, -- material
+			{ "eac0b497876adedf", "f8773ee4b041dcba" }, -- material
+			{ "eac0b497876adedf", "fca4919a8f02c7c0" }, -- material
+			{ "cd4238c6a0c69e32", "1a5eb09fc0a2d75a" }, -- texture
+			{ "cd4238c6a0c69e32", "1b8452b5d551a841" }, -- texture
+			{ "cd4238c6a0c69e32", "27deaa6f36754c2c" }, -- texture
+			{ "cd4238c6a0c69e32", "3aead3513236f59e" }, -- texture
+			{ "cd4238c6a0c69e32", "458f6fbe91cb4035" }, -- texture
+			{ "cd4238c6a0c69e32", "473e9d3eaf42ab06" }, -- texture
+			{ "cd4238c6a0c69e32", "56a67277598bcfbe" }, -- texture
+			{ "cd4238c6a0c69e32", "5d370c5352496385" }, -- texture
+			{ "cd4238c6a0c69e32", "76cd8df3b6353a13" }, -- texture
+			{ "cd4238c6a0c69e32", "77d195330cb89a15" }, -- texture
+			{ "cd4238c6a0c69e32", "a8c34b040dda9dfc" }, -- texture
+			{ "cd4238c6a0c69e32", "aa3cb23c14ed3fb0" }, -- texture
+			{ "cd4238c6a0c69e32", "b208532c9b4030ed" }, -- texture
+			{ "cd4238c6a0c69e32", "bf743e79d8c3feab" }, -- texture
+			{ "cd4238c6a0c69e32", "d633858c195ed07a" }, -- texture
+			{ "cd4238c6a0c69e32", "e26b02839ed504c4" }, -- texture
+			{ "cd4238c6a0c69e32", "eecf1a56d249b65d" }, -- texture
+			{ "cd4238c6a0c69e32", "f44a470fe351a0f2" }, -- texture
+			{ "e0a48d0be9a7453f", "853bdcf7c814dfbb" }, -- unit
+		},
+	},
+	dozer_arm_audio = {
+		name = "content/levels/tank_foundry/missions/mission_lm_cooling",
+		-- 5095 -> 13 in-manifest items (wwise_event:5, wwise_stream:8)
+		-- root wwise_event: wwise/events/world/play_door_sliding_big_start
+		-- root wwise_event: wwise/events/world/play_door_sliding_big_stop
+		-- root wwise_event: wwise/events/world/play_door_sliding_metal_small_02_close_start
+		-- root wwise_event: wwise/events/world/play_int_door_airlock_sliding_hit
+		-- root wwise_event: wwise/events/world/play_em_construction_hammer_hit
+		allowlist = {
+			{ "aabdd317b58dfc8a", "384a1ea54d183413" }, -- wwise_event: wwise/events/world/play_int_door_airlock_sliding_hit
+			{ "aabdd317b58dfc8a", "406c250480b116b6" }, -- wwise_event: wwise/events/world/play_em_construction_hammer_hit
+			{ "aabdd317b58dfc8a", "495b77ebcb298d4b" }, -- wwise_event: wwise/events/world/play_door_sliding_metal_small_02_close_start
+			{ "aabdd317b58dfc8a", "77d641b271be1897" }, -- wwise_event: wwise/events/world/play_door_sliding_big_stop
+			{ "aabdd317b58dfc8a", "780b9883c6f92d7e" }, -- wwise_event: wwise/events/world/play_door_sliding_big_start
+			{ "504b55235d21440e", "1904d04934c94918" }, -- wwise_stream: wwise/962555041
+			{ "504b55235d21440e", "51d845840bd1ca31" }, -- wwise_stream: wwise/223960833
+			{ "504b55235d21440e", "6578c1f8847b6d30" }, -- wwise_stream: wwise/848549433
+			{ "504b55235d21440e", "7685027106c532f3" }, -- wwise_stream: wwise/1014291811
+			{ "504b55235d21440e", "8f3f89571c721d1d" }, -- wwise_stream: wwise/526085249
+			{ "504b55235d21440e", "9d857aad8a98fd37" }, -- wwise_stream: wwise/167675590
+			{ "504b55235d21440e", "a3caf2bae84b093b" }, -- wwise_stream: wwise/1037890210
+			{ "504b55235d21440e", "f94bb94fee89d219" }, -- wwise_stream: wwise/896621496
 		},
 	},
 	goliath_truck = {

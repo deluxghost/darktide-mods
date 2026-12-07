@@ -451,11 +451,15 @@ function Blueprints.header (scenegraph_id)
 end
 
 function Blueprints.tags (scenegraph_id)
-	local passes = {}
+	local title = Blueprints.text_pass("title", 0, 0, 580, 22, 16, Style.color("header_text"))
+	title.visibility_function = function (content)
+		return content.visible
+	end
+	local passes = { title }
 	for i = 1, Layout.tag_capacity do
-		passes[#passes + 1] = hotspot_pass("tag_hotspot_" .. i, 0, 0, 0, 32)
+		passes[#passes + 1] = hotspot_pass("tag_hotspot_" .. i, 0, 26, 0, 32)
 		local frame =
-			texture_pass("tag_frame_" .. i, FRAME, 0, 0, 0, 32, Style.color("control_frame"))
+			texture_pass("tag_frame_" .. i, FRAME, 0, 26, 0, 32, Style.color("control_frame"))
 		frame.visibility_function = function (content)
 			return content["tag_text_" .. i] ~= ""
 		end
@@ -467,18 +471,22 @@ function Blueprints.tags (scenegraph_id)
 			)
 		end
 		passes[#passes + 1] = frame
-		passes[#passes + 1] = Blueprints.text_pass("tag_text_" .. i, 10, 0, 0, 32, 15)
+		passes[#passes + 1] = Blueprints.text_pass("tag_text_" .. i, 10, 26, 0, 32, 15)
 	end
-	passes[#passes + 1] = Blueprints.text_pass("more", 0, 36, 580, 26, 16, { 255, 169, 191, 153 })
-	passes[#passes + 1] = hotspot_pass("more_hotspot", 0, 36, 0, 26)
+	passes[#passes + 1] = Blueprints.text_pass("more", 0, 62, 580, 26, 16, { 255, 169, 191, 153 })
+	passes[#passes + 1] = hotspot_pass("more_hotspot", 0, 62, 0, 26)
 	local more_frame =
-		texture_pass("more_frame", FRAME, -6, 34, 0, 30, Style.color("control_frame_hover"))
+		texture_pass("more_frame", FRAME, -6, 60, 0, 30, Style.color("control_frame_hover"))
 	more_frame.visibility_function = function (content)
 		return content.more_hotspot.visible
 			and (content.more_hotspot.is_hover or content.more_hotspot.is_focused)
 	end
 	passes[#passes + 1] = more_frame
-	return UIWidget.create_definition(passes, scenegraph_id)
+	return UIWidget.create_definition(
+		passes,
+		scenegraph_id,
+		{ title = mod:localize("lobby_compat_tags") }
+	)
 end
 
 -- Same native mission-detail blueprints as the preparation view. Their init owns

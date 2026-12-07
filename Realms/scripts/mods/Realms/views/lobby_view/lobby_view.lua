@@ -92,7 +92,7 @@ RealmsLobbyView._setup_grid = function (self, name, size, layer, spacing, backgr
 		grid_spacing = { 0, spacing or 0 },
 		edge_padding = 0,
 		top_padding = 0,
-		bottom_chin = 0,
+		bottom_chin = name == "detail_grid" and 20 or 0,
 		background_passes = background and {
 			{ pass_type = "rect", style = { color = Color.black(255, true) } },
 		} or nil,
@@ -171,6 +171,19 @@ RealmsLobbyView.on_enter = function (self)
 		nil,
 		callback(self, "_on_back_pressed"),
 		"left_alignment"
+	)
+	self._input_legend_element:add_entry(
+		"loc_realms_scroll_details",
+		"navigate_controller_right",
+		function ()
+			return not self._using_cursor_navigation
+				and not self._dropdown
+				and self._selected_index ~= nil
+				and self._detail_grid ~= nil
+				and (self._detail_grid:scroll_length() or 0) > 0
+		end,
+		nil,
+		"right_alignment"
 	)
 	self._wait_for_ready = true
 	self:_clear_results()
@@ -560,6 +573,7 @@ RealmsLobbyView._layout_tags = function (self, room)
 	local bottom = (room.protocol_mismatch or not room.joinable) and Layout.detail_status_y - 8
 		or Layout.detail_bottom
 	self:_set_scenegraph_position("detail_grid", 1242, top)
+	self:_force_update_scenegraph()
 	self._detail_grid:update_grid_height(bottom - top, bottom - top)
 	self:_update_element_position("detail_grid", self._detail_grid)
 end
@@ -1140,7 +1154,7 @@ RealmsLobbyView._update_tooltip = function (self, input_service)
 			self:_show_tooltip(
 				"tags:" .. tostring(self._selected_index),
 				entries,
-				{ x = position[1], y = position[2] + 36, height = 26 },
+				{ x = position[1], y = position[2] + 62, height = 26 },
 				false,
 				content.unreceived
 			)
@@ -1156,7 +1170,7 @@ RealmsLobbyView._update_tooltip = function (self, input_service)
 				self:_show_tooltip(
 					"tag:" .. tostring(self._selected_index) .. ":" .. index,
 					{ { title = tag } },
-					{ x = position[1], y = position[2], height = 32 }
+					{ x = position[1], y = position[2] + 26, height = 32 }
 				)
 				return
 			end

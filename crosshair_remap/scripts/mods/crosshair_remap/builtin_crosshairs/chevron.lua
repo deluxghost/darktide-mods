@@ -76,6 +76,7 @@ local template = {
 					color = UIHudSettings.color_tint_main_1,
 				}
 			},
+			Crosshair.center_dot_special(),
 			Crosshair.hit_indicator_segment("top_left"),
 			Crosshair.hit_indicator_segment("bottom_left"),
 			Crosshair.hit_indicator_segment("top_right"),
@@ -91,9 +92,11 @@ local template = {
 	end
 }
 
-function template.update_function(parent, ui_renderer, widget, template, crosshair_settings, dt, t, draw_hit_indicator)
+function template.update_function(parent, ui_renderer, widget, template, crosshair_settings, dt, t, draw_hit_indicator, show_dot_special_crosshair)
 	local style = widget.style
 	local hit_progress, hit_color, hit_weakspot = parent:hit_indicator()
+
+	widget.style.center_special.visible = show_dot_special_crosshair
 
 	Crosshair.update_hit_indicator(style, hit_progress, hit_color, hit_weakspot, draw_hit_indicator)
 end

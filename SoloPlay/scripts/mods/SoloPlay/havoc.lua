@@ -15,7 +15,7 @@ mod.gen_havoc_data = function (havoc_rank)
 	SEED = seed
 
 	local data = {
-		circumstance2 = "default",
+		circumstances = {},
 		theme_circumstance = "default",
 		difficulty_circumstance = "default",
 		modifiers = {},
@@ -62,14 +62,11 @@ mod.gen_havoc_data = function (havoc_rank)
 
 	local num_circumstances = math.min(math.floor(havoc_rank / HavocSettings.num_ranks_per_circumstance) + 1, HavocSettings.max_circumstances)
 	local circumstances = table.clone(HavocSettings.circumstances)
-	local circumstance1_index = _random(1, #circumstances)
-	data.circumstance1 = circumstances[circumstance1_index]
-	table.remove(circumstances, circumstance1_index)
-	if num_circumstances > 1 then
-		data.circumstance2 = circumstances[_random(1, #circumstances)]
+	for i = 1, math.min(num_circumstances, #circumstances) do
+		data.circumstances[i] = table.remove(circumstances, _random(1, #circumstances))
 	end
 
-	local modifier_config = HavocModifierConfig[havoc_rank]
+	local modifier_config = HavocModifierConfig[math.clamp(havoc_rank, 1, #HavocModifierConfig)] or {}
 	for name, tier_level in pairs(modifier_config) do
 		data.modifiers[#data.modifiers+1] = {
 			name = name,

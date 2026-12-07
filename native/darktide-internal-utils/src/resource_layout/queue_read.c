@@ -1,25 +1,27 @@
 #include "internal.h"
 
-#define SA_X64_FIFTH_ARGUMENT_STACK_OFFSET 0x20
+#include <stdlib.h>
 
-typedef struct {
+#define DTINTUTILS_RES_X64_FIFTH_ARG_STACK_OFFSET 0x20
+
+typedef struct DtIntUtilsResMethodCall {
     size_t call_offset;
     uint32_t object_offset;
     uint32_t slot;
     uint32_t result_offset;
     int has_result;
-} SaMethodCall;
+} DtIntUtilsResMethodCall;
 
-typedef struct {
-    const SaFunction *function;
-    int worker_registers[SA_X64_REGISTER_COUNT];
+typedef struct DtIntUtilsResQueueReadAnalysis {
+    const DtIntUtilsFunction *function;
+    int worker_registers[DTINTUTILS_RES_X64_REG_COUNT];
     size_t worker_count;
-    int request_registers[SA_X64_REGISTER_COUNT];
+    int request_registers[DTINTUTILS_RES_X64_REG_COUNT];
     size_t request_count;
     uint32_t request_size;
-} SaQueueReadAnalysis;
+} DtIntUtilsResQueueReadAnalysis;
 
-static int sa_same_memory_operand(
+static int dtintutils_res_same_memory_operand(
     const DtIntUtilsOperand *left,
     const DtIntUtilsOperand *right
 ) {
@@ -30,8 +32,8 @@ static int sa_same_memory_operand(
         left->displacement == right->displacement;
 }
 
-static int sa_is_request_operand(
-    const SaQueueReadAnalysis *analysis,
+static int dtintutils_res_is_request_operand(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
     const DtIntUtilsOperand *operand,
     uint16_t size_bits
 ) {
@@ -40,12 +42,12 @@ static int sa_is_request_operand(
         operand->displacement >= 0 &&
         (uint64_t)operand->displacement + size_bits / 8 <= analysis->request_size &&
         operand->size_bits == size_bits &&
-        sa_register_in_set(
+        dtintutils_res_register_in_set(
             operand->memory_base, analysis->request_registers, analysis->request_count);
 }
 
-static int sa_find_method_call(
-    const SaFunction *function,
+static int dtintutils_res_find_method_call(
+    const DtIntUtilsFunction *function,
     size_t search_offset,
     int vtable_register,
     size_t *call_offset,
@@ -57,7 +59,7 @@ static int sa_find_method_call(
     int method_register = -1;
     uint32_t method_slot = 0;
 
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         const DtIntUtilsOperand *target;
 
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV && instruction.operand_count == 2 &&
@@ -103,12 +105,12 @@ static int sa_find_method_call(
     return 0;
 }
 
-static int sa_find_result_store(
-    const SaQueueReadAnalysis *analysis,
+static int dtintutils_res_find_result_store(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
     size_t call_offset,
     uint32_t *result_offset
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *call = function->start + call_offset;
     const uint8_t *function_limit = function->start + function->size;
     const uint8_t *cursor;
@@ -120,12 +122,12 @@ static int sa_find_result_store(
         return 0;
     }
     cursor = call + instruction.length;
-    limit = sa_before_next_call(cursor, function_limit);
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    limit = dtintutils_res_before_next_call(cursor, function_limit);
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV && instruction.operand_count == 2 &&
-            sa_is_request_operand(analysis, &instruction.operands[0], 64) &&
+            dtintutils_res_is_request_operand(analysis, &instruction.operands[0], 64) &&
             instruction.operands[1].type == DTINTUTILS_OPERAND_REGISTER &&
-            instruction.operands[1].register_id == SA_REGISTER_RAX) {
+            instruction.operands[1].register_id == DTINTUTILS_RES_REG_RAX) {
             *result_offset = (uint32_t)instruction.operands[0].displacement;
             return 1;
         }
@@ -133,13 +135,13 @@ static int sa_find_result_store(
     return 0;
 }
 
-static int sa_append_method_call(
-    SaMethodCall **calls,
+static int dtintutils_res_append_method_call(
+    DtIntUtilsResMethodCall **calls,
     size_t *count,
     size_t *capacity,
-    const SaMethodCall *call
+    const DtIntUtilsResMethodCall *call
 ) {
-    SaMethodCall *resized;
+    DtIntUtilsResMethodCall *resized;
     size_t next_capacity;
 
     if (*count == *capacity) {
@@ -147,10 +149,7 @@ static int sa_append_method_call(
         if (next_capacity < *capacity || next_capacity > SIZE_MAX / sizeof(**calls)) {
             return 0;
         }
-        resized = *calls == NULL
-            ? (SaMethodCall *)HeapAlloc(GetProcessHeap(), 0, next_capacity * sizeof(**calls))
-            : (SaMethodCall *)HeapReAlloc(
-                GetProcessHeap(), 0, *calls, next_capacity * sizeof(**calls));
+        resized = (DtIntUtilsResMethodCall *)realloc(*calls, next_capacity * sizeof(**calls));
         if (resized == NULL) {
             return 0;
         }
@@ -161,12 +160,12 @@ static int sa_append_method_call(
     return 1;
 }
 
-static int sa_collect_io_method_calls(
-    const SaQueueReadAnalysis *analysis,
-    SaMethodCall **calls,
+static int dtintutils_res_collect_io_method_calls(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
+    DtIntUtilsResMethodCall **calls,
     size_t *count
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *cursor = function->start;
     const uint8_t *limit = function->start + function->size;
     DtIntUtilsInstruction object_load;
@@ -174,7 +173,7 @@ static int sa_collect_io_method_calls(
 
     *calls = NULL;
     *count = 0;
-    while (sa_next_instruction(&cursor, limit, &object_load)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &object_load)) {
         const uint8_t *vtable_cursor;
         const uint8_t *vtable_limit;
         DtIntUtilsInstruction vtable_load;
@@ -182,14 +181,14 @@ static int sa_collect_io_method_calls(
         if (object_load.mnemonic != DTINTUTILS_MNEMONIC_MOV ||
             object_load.operand_count != 2 ||
             object_load.operands[0].type != DTINTUTILS_OPERAND_REGISTER ||
-            object_load.operands[0].register_id != SA_REGISTER_RCX ||
+            object_load.operands[0].register_id != DTINTUTILS_RES_REG_RCX ||
             object_load.operands[0].size_bits != 64 ||
             object_load.operands[1].type != DTINTUTILS_OPERAND_MEMORY ||
             object_load.operands[1].size_bits != 64 ||
             object_load.operands[1].memory_index != DTINTUTILS_REGISTER_NONE ||
             object_load.operands[1].displacement <= 0 ||
             object_load.operands[1].displacement > UINT32_MAX ||
-            !sa_register_in_set(
+            !dtintutils_res_register_in_set(
                 object_load.operands[1].memory_base,
                 analysis->worker_registers,
                 analysis->worker_count)) {
@@ -197,9 +196,9 @@ static int sa_collect_io_method_calls(
         }
 
         vtable_cursor = cursor;
-        vtable_limit = sa_before_next_call(vtable_cursor, limit);
-        while (sa_next_instruction(&vtable_cursor, vtable_limit, &vtable_load)) {
-            SaMethodCall call;
+        vtable_limit = dtintutils_res_before_next_call(vtable_cursor, limit);
+        while (dtintutils_res_next_instruction(&vtable_cursor, vtable_limit, &vtable_load)) {
+            DtIntUtilsResMethodCall call;
             size_t call_offset;
             uint32_t slot;
 
@@ -209,10 +208,10 @@ static int sa_collect_io_method_calls(
                 vtable_load.operands[0].size_bits != 64 ||
                 vtable_load.operands[1].type != DTINTUTILS_OPERAND_MEMORY ||
                 vtable_load.operands[1].size_bits != 64 ||
-                vtable_load.operands[1].memory_base != SA_REGISTER_RCX ||
+                vtable_load.operands[1].memory_base != DTINTUTILS_RES_REG_RCX ||
                 vtable_load.operands[1].memory_index != DTINTUTILS_REGISTER_NONE ||
                 vtable_load.operands[1].displacement != 0 ||
-                !sa_find_method_call(
+                !dtintutils_res_find_method_call(
                     function, (size_t)(vtable_cursor - function->start),
                     vtable_load.operands[0].register_id, &call_offset, &slot)) {
                 continue;
@@ -220,9 +219,9 @@ static int sa_collect_io_method_calls(
             call.call_offset = call_offset;
             call.object_offset = (uint32_t)object_load.operands[1].displacement;
             call.slot = slot;
-            call.has_result = sa_find_result_store(
+            call.has_result = dtintutils_res_find_result_store(
                 analysis, call_offset, &call.result_offset);
-            if (!sa_append_method_call(calls, count, &capacity, &call)) {
+            if (!dtintutils_res_append_method_call(calls, count, &capacity, &call)) {
                 return 0;
             }
             break;
@@ -231,25 +230,25 @@ static int sa_collect_io_method_calls(
     return 1;
 }
 
-static int sa_find_request_register_argument(
-    const SaQueueReadAnalysis *analysis,
+static int dtintutils_res_find_request_register_argument(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
     size_t call_offset,
     int argument_register,
     uint32_t *request_offset
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *call = function->start + call_offset;
-    const uint8_t *cursor = sa_after_last_call(function->start, call);
+    const uint8_t *cursor = dtintutils_res_after_last_call(function->start, call);
     DtIntUtilsInstruction instruction;
     int found = 0;
 
-    while (sa_next_instruction(&cursor, call, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, call, &instruction)) {
         if (!dtintutils_instruction_writes_register(&instruction, argument_register)) {
             continue;
         }
         found = instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV &&
             instruction.operand_count == 2 &&
-            sa_is_request_operand(analysis, &instruction.operands[1], 64);
+            dtintutils_res_is_request_operand(analysis, &instruction.operands[1], 64);
         if (found) {
             *request_offset = (uint32_t)instruction.operands[1].displacement;
         }
@@ -257,20 +256,20 @@ static int sa_find_request_register_argument(
     return found;
 }
 
-static int sa_find_package_argument(
-    const SaQueueReadAnalysis *analysis,
+static int dtintutils_res_find_package_argument(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
     size_t call_offset,
     uint32_t *package_offset
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *call = function->start + call_offset;
-    const uint8_t *cursor = sa_after_last_call(function->start, call);
-    uint32_t request_offsets[SA_X64_REGISTER_COUNT] = {0};
-    int has_request_offset[SA_X64_REGISTER_COUNT] = {0};
+    const uint8_t *cursor = dtintutils_res_after_last_call(function->start, call);
+    uint32_t request_offsets[DTINTUTILS_RES_X64_REG_COUNT] = {0};
+    int has_request_offset[DTINTUTILS_RES_X64_REG_COUNT] = {0};
     DtIntUtilsInstruction instruction;
     int found = 0;
 
-    while (sa_next_instruction(&cursor, call, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, call, &instruction)) {
         int propagated_register = -1;
         uint32_t propagated_offset = 0;
         int register_id;
@@ -280,15 +279,15 @@ static int sa_find_package_argument(
             instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
             instruction.operands[0].size_bits == 32 &&
             instruction.operands[0].register_id >= 0 &&
-            instruction.operands[0].register_id < SA_X64_REGISTER_COUNT) {
+            instruction.operands[0].register_id < DTINTUTILS_RES_X64_REG_COUNT) {
             const DtIntUtilsOperand *source = &instruction.operands[1];
 
             propagated_register = instruction.operands[0].register_id;
-            if (sa_is_request_operand(analysis, source, 32)) {
+            if (dtintutils_res_is_request_operand(analysis, source, 32)) {
                 propagated_offset = (uint32_t)source->displacement;
             } else if (source->type == DTINTUTILS_OPERAND_REGISTER &&
                        source->size_bits == 32 && source->register_id >= 0 &&
-                       source->register_id < SA_X64_REGISTER_COUNT &&
+                       source->register_id < DTINTUTILS_RES_X64_REG_COUNT &&
                        has_request_offset[source->register_id]) {
                 propagated_offset = request_offsets[source->register_id];
             } else {
@@ -298,23 +297,23 @@ static int sa_find_package_argument(
 
         if (instruction.operand_count >= 1 &&
             instruction.operands[0].type == DTINTUTILS_OPERAND_MEMORY &&
-            instruction.operands[0].memory_base == SA_REGISTER_RSP &&
+            instruction.operands[0].memory_base == DTINTUTILS_RES_REG_RSP &&
             instruction.operands[0].memory_index == DTINTUTILS_REGISTER_NONE &&
-            instruction.operands[0].displacement == SA_X64_FIFTH_ARGUMENT_STACK_OFFSET &&
+            instruction.operands[0].displacement == DTINTUTILS_RES_X64_FIFTH_ARG_STACK_OFFSET &&
             (dtintutils_instruction_operand_access(&instruction, 0) &
              DTINTUTILS_OPERAND_ACCESS_WRITE) != 0) {
             found = instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV &&
                 instruction.operand_count == 2 &&
                 instruction.operands[1].type == DTINTUTILS_OPERAND_REGISTER &&
                 instruction.operands[1].register_id >= 0 &&
-                instruction.operands[1].register_id < SA_X64_REGISTER_COUNT &&
+                instruction.operands[1].register_id < DTINTUTILS_RES_X64_REG_COUNT &&
                 has_request_offset[instruction.operands[1].register_id];
             if (found) {
                 *package_offset = request_offsets[instruction.operands[1].register_id];
             }
         }
 
-        for (register_id = 0; register_id < SA_X64_REGISTER_COUNT; ++register_id) {
+        for (register_id = 0; register_id < DTINTUTILS_RES_X64_REG_COUNT; ++register_id) {
             if (has_request_offset[register_id] &&
                 dtintutils_instruction_writes_register(&instruction, register_id)) {
                 has_request_offset[register_id] = 0;
@@ -328,32 +327,35 @@ static int sa_find_package_argument(
     return found;
 }
 
-static int sa_call_receives_open_handle(
-    const SaQueueReadAnalysis *analysis,
+static int dtintutils_res_call_receives_open_handle(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
     size_t call_offset,
     uint32_t handle_offset
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *call = function->start + call_offset;
-    const uint8_t *cursor = sa_after_last_call(function->start, call);
+    const uint8_t *cursor = dtintutils_res_after_last_call(function->start, call);
     DtIntUtilsInstruction instruction;
     int receives_handle = 0;
 
-    while (sa_next_instruction(&cursor, call, &instruction)) {
-        if (!dtintutils_instruction_writes_register(&instruction, SA_REGISTER_RDX)) {
+    while (dtintutils_res_next_instruction(&cursor, call, &instruction)) {
+        if (!dtintutils_instruction_writes_register(&instruction, DTINTUTILS_RES_REG_RDX)) {
             continue;
         }
         receives_handle = instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV &&
             instruction.operand_count == 2 &&
             ((instruction.operands[1].type == DTINTUTILS_OPERAND_REGISTER &&
-              instruction.operands[1].register_id == SA_REGISTER_RAX) ||
-             (sa_is_request_operand(analysis, &instruction.operands[1], 64) &&
+              instruction.operands[1].register_id == DTINTUTILS_RES_REG_RAX) ||
+             (dtintutils_res_is_request_operand(analysis, &instruction.operands[1], 64) &&
               instruction.operands[1].displacement == handle_offset));
     }
     return receives_handle;
 }
 
-static int sa_same_open_shape(const SaQueueReadShape *left, const SaQueueReadShape *right) {
+static int dtintutils_res_same_open_shape(
+    const DtIntUtilsResourceQueueReadShape *left,
+    const DtIntUtilsResourceQueueReadShape *right
+) {
     return left->package_id_offset == right->package_id_offset &&
         left->type_hash_offset == right->type_hash_offset &&
         left->name_hash_offset == right->name_hash_offset &&
@@ -364,36 +366,36 @@ static int sa_same_open_shape(const SaQueueReadShape *left, const SaQueueReadSha
         left->io_size_slot == right->io_size_slot;
 }
 
-static int sa_analyze_open_sequence(
-    const SaQueueReadAnalysis *analysis,
-    const SaMethodCall *calls,
+static int dtintutils_res_analyze_open_sequence(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
+    const DtIntUtilsResMethodCall *calls,
     size_t call_count,
-    SaQueueReadShape *shape
+    DtIntUtilsResourceQueueReadShape *shape
 ) {
     size_t match_count = 0;
     size_t open_index;
 
     for (open_index = 0; open_index < call_count; ++open_index) {
-        const SaMethodCall *open = &calls[open_index];
-        SaQueueReadShape candidate = {0};
+        const DtIntUtilsResMethodCall *open = &calls[open_index];
+        DtIntUtilsResourceQueueReadShape candidate = {0};
         size_t size_index;
 
         if (!open->has_result ||
-            !sa_find_request_register_argument(
-                analysis, open->call_offset, SA_REGISTER_R8, &candidate.type_hash_offset) ||
-            !sa_find_request_register_argument(
-                analysis, open->call_offset, SA_REGISTER_R9, &candidate.name_hash_offset) ||
-            !sa_find_package_argument(
+            !dtintutils_res_find_request_register_argument(
+                analysis, open->call_offset, DTINTUTILS_RES_REG_R8, &candidate.type_hash_offset) ||
+            !dtintutils_res_find_request_register_argument(
+                analysis, open->call_offset, DTINTUTILS_RES_REG_R9, &candidate.name_hash_offset) ||
+            !dtintutils_res_find_package_argument(
                 analysis, open->call_offset, &candidate.package_id_offset)) {
             continue;
         }
         for (size_index = open_index + 1; size_index < call_count; ++size_index) {
-            const SaMethodCall *size = &calls[size_index];
-            SaQueueReadShape complete = candidate;
+            const DtIntUtilsResMethodCall *size = &calls[size_index];
+            DtIntUtilsResourceQueueReadShape complete = candidate;
 
             if (!size->has_result || size->object_offset != open->object_offset ||
                 size->slot == open->slot ||
-                !sa_call_receives_open_handle(
+                !dtintutils_res_call_receives_open_handle(
                     analysis, size->call_offset, open->result_offset)) {
                 continue;
             }
@@ -405,7 +407,7 @@ static int sa_analyze_open_sequence(
             if (match_count == 0) {
                 *shape = complete;
                 match_count = 1;
-            } else if (!sa_same_open_shape(shape, &complete)) {
+            } else if (!dtintutils_res_same_open_shape(shape, &complete)) {
                 return 0;
             }
             break;
@@ -414,28 +416,28 @@ static int sa_analyze_open_sequence(
     return match_count == 1;
 }
 
-static int sa_find_stack_output_argument(
-    const SaFunction *function,
+static int dtintutils_res_find_stack_output_argument(
+    const DtIntUtilsFunction *function,
     size_t call_offset,
     DtIntUtilsOperand *output
 ) {
     const uint8_t *call = function->start + call_offset;
-    const uint8_t *cursor = sa_after_last_call(function->start, call);
+    const uint8_t *cursor = dtintutils_res_after_last_call(function->start, call);
     DtIntUtilsInstruction instruction;
     int found = 0;
 
-    while (sa_next_instruction(&cursor, call, &instruction)) {
-        if (!dtintutils_instruction_writes_register(&instruction, SA_REGISTER_RDX)) {
+    while (dtintutils_res_next_instruction(&cursor, call, &instruction)) {
+        if (!dtintutils_instruction_writes_register(&instruction, DTINTUTILS_RES_REG_RDX)) {
             continue;
         }
         found = instruction.mnemonic == DTINTUTILS_MNEMONIC_LEA &&
             instruction.operand_count == 2 &&
             instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
-            instruction.operands[0].register_id == SA_REGISTER_RDX &&
+            instruction.operands[0].register_id == DTINTUTILS_RES_REG_RDX &&
             instruction.operands[0].size_bits == 64 &&
             instruction.operands[1].type == DTINTUTILS_OPERAND_MEMORY &&
-            (instruction.operands[1].memory_base == SA_REGISTER_RSP ||
-             instruction.operands[1].memory_base == SA_REGISTER_RBP) &&
+            (instruction.operands[1].memory_base == DTINTUTILS_RES_REG_RSP ||
+             instruction.operands[1].memory_base == DTINTUTILS_RES_REG_RBP) &&
             instruction.operands[1].memory_index == DTINTUTILS_REGISTER_NONE;
         if (found) {
             *output = instruction.operands[1];
@@ -444,14 +446,17 @@ static int sa_find_stack_output_argument(
     return found;
 }
 
-static int sa_call_has_alignment_argument(const SaFunction *function, size_t call_offset) {
+static int dtintutils_res_call_has_alignment_argument(
+    const DtIntUtilsFunction *function,
+    size_t call_offset
+) {
     const uint8_t *call = function->start + call_offset;
-    const uint8_t *cursor = sa_after_last_call(function->start, call);
+    const uint8_t *cursor = dtintutils_res_after_last_call(function->start, call);
     DtIntUtilsInstruction instruction;
     int found = 0;
 
-    while (sa_next_instruction(&cursor, call, &instruction)) {
-        if (!dtintutils_instruction_writes_register(&instruction, SA_REGISTER_R9)) {
+    while (dtintutils_res_next_instruction(&cursor, call, &instruction)) {
+        if (!dtintutils_instruction_writes_register(&instruction, DTINTUTILS_RES_REG_R9)) {
             continue;
         }
         found = instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV &&
@@ -462,13 +467,13 @@ static int sa_call_has_alignment_argument(const SaFunction *function, size_t cal
     return found;
 }
 
-static int sa_find_allocation_result(
-    const SaQueueReadAnalysis *analysis,
+static int dtintutils_res_find_allocation_result(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
     size_t call_offset,
     const DtIntUtilsOperand *output,
     uint32_t *data_offset
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *call = function->start + call_offset;
     const uint8_t *function_limit = function->start + function->size;
     const uint8_t *cursor;
@@ -481,13 +486,13 @@ static int sa_find_allocation_result(
         return 0;
     }
     cursor = call + instruction.length;
-    limit = sa_before_next_call(cursor, function_limit);
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    limit = dtintutils_res_before_next_call(cursor, function_limit);
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV && instruction.operand_count == 2 &&
             instruction.operands[0].type == DTINTUTILS_OPERAND_REGISTER &&
             instruction.operands[0].size_bits == 64 &&
             instruction.operands[1].size_bits == 64 &&
-            sa_same_memory_operand(&instruction.operands[1], output)) {
+            dtintutils_res_same_memory_operand(&instruction.operands[1], output)) {
             result_register = instruction.operands[0].register_id;
             continue;
         }
@@ -497,7 +502,7 @@ static int sa_find_allocation_result(
         }
         if (result_register >= 0 && instruction.mnemonic == DTINTUTILS_MNEMONIC_MOV &&
             instruction.operand_count == 2 &&
-            sa_is_request_operand(analysis, &instruction.operands[0], 64) &&
+            dtintutils_res_is_request_operand(analysis, &instruction.operands[0], 64) &&
             instruction.operands[1].type == DTINTUTILS_OPERAND_REGISTER &&
             instruction.operands[1].register_id == result_register) {
             *data_offset = (uint32_t)instruction.operands[0].displacement;
@@ -507,17 +512,17 @@ static int sa_find_allocation_result(
     return 0;
 }
 
-static int sa_analyze_worker_allocate(
-    const SaQueueReadAnalysis *analysis,
-    SaQueueReadShape *shape
+static int dtintutils_res_analyze_worker_allocate(
+    const DtIntUtilsResQueueReadAnalysis *analysis,
+    DtIntUtilsResourceQueueReadShape *shape
 ) {
-    const SaFunction *function = analysis->function;
+    const DtIntUtilsFunction *function = analysis->function;
     const uint8_t *cursor = function->start;
     const uint8_t *limit = function->start + function->size;
     DtIntUtilsInstruction vtable_load;
     size_t matches = 0;
 
-    while (sa_next_instruction(&cursor, limit, &vtable_load)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &vtable_load)) {
         size_t call_offset;
         uint32_t slot;
         uint32_t size_offset;
@@ -532,19 +537,19 @@ static int sa_analyze_worker_allocate(
             vtable_load.operands[1].size_bits != 64 ||
             vtable_load.operands[1].memory_index != DTINTUTILS_REGISTER_NONE ||
             vtable_load.operands[1].displacement != 0 ||
-            !sa_register_in_set(
+            !dtintutils_res_register_in_set(
                 vtable_load.operands[1].memory_base,
                 analysis->worker_registers,
                 analysis->worker_count) ||
-            !sa_find_method_call(
+            !dtintutils_res_find_method_call(
                 function, (size_t)(cursor - function->start),
                 vtable_load.operands[0].register_id, &call_offset, &slot) ||
-            !sa_find_request_register_argument(
-                analysis, call_offset, SA_REGISTER_R8, &size_offset) ||
+            !dtintutils_res_find_request_register_argument(
+                analysis, call_offset, DTINTUTILS_RES_REG_R8, &size_offset) ||
             size_offset != shape->size_offset ||
-            !sa_call_has_alignment_argument(function, call_offset) ||
-            !sa_find_stack_output_argument(function, call_offset, &output) ||
-            !sa_find_allocation_result(analysis, call_offset, &output, &data_offset)) {
+            !dtintutils_res_call_has_alignment_argument(function, call_offset) ||
+            !dtintutils_res_find_stack_output_argument(function, call_offset, &output) ||
+            !dtintutils_res_find_allocation_result(analysis, call_offset, &output, &data_offset)) {
             continue;
         }
         if (matches != 0 &&
@@ -558,51 +563,49 @@ static int sa_analyze_worker_allocate(
     return matches == 1;
 }
 
-int sa_validate_queue_read_shape(
-    const SaFunction *queue_read,
+int dtintutils_resource_validate_queue_read_shape(
+    const DtIntUtilsFunction *queue_read,
     uint32_t request_size,
-    SaQueueReadShape *shape,
+    DtIntUtilsResourceQueueReadShape *shape,
     char *error,
     size_t error_size
 ) {
-    SaQueueReadAnalysis analysis = {0};
-    SaMethodCall *io_calls = NULL;
+    DtIntUtilsResQueueReadAnalysis analysis = {0};
+    DtIntUtilsResMethodCall *io_calls = NULL;
     size_t io_call_count = 0;
-    SaQueueReadShape analyzed = {0};
+    DtIntUtilsResourceQueueReadShape analyzed = {0};
 
     if (queue_read == NULL || request_size == 0 || shape == NULL) {
-        sa_set_error(error, error_size, "queue_read shape analysis received an invalid argument");
+        dtintutils_set_error(error, error_size, "queue_read shape analysis received an invalid argument");
         return 0;
     }
     analysis.function = queue_read;
     analysis.request_size = request_size;
-    analysis.worker_count = sa_collect_entry_registers(
-        queue_read, SA_REGISTER_RCX,
-        analysis.worker_registers, SA_ARRAY_COUNT(analysis.worker_registers));
-    analysis.request_count = sa_collect_entry_registers(
-        queue_read, SA_REGISTER_RDX,
-        analysis.request_registers, SA_ARRAY_COUNT(analysis.request_registers));
+    analysis.worker_count = dtintutils_res_collect_entry_registers(
+        queue_read, DTINTUTILS_RES_REG_RCX,
+        analysis.worker_registers, DTINTUTILS_ARRAY_COUNT(analysis.worker_registers));
+    analysis.request_count = dtintutils_res_collect_entry_registers(
+        queue_read, DTINTUTILS_RES_REG_RDX,
+        analysis.request_registers, DTINTUTILS_ARRAY_COUNT(analysis.request_registers));
     if (analysis.worker_count == 0 ||
-        analysis.worker_count > SA_ARRAY_COUNT(analysis.worker_registers) ||
+        analysis.worker_count > DTINTUTILS_ARRAY_COUNT(analysis.worker_registers) ||
         analysis.request_count == 0 ||
-        analysis.request_count > SA_ARRAY_COUNT(analysis.request_registers)) {
-        sa_set_error(error, error_size, "queue_read has no bounded worker and request data flow");
+        analysis.request_count > DTINTUTILS_ARRAY_COUNT(analysis.request_registers)) {
+        dtintutils_set_error(error, error_size, "queue_read has no bounded worker and request data flow");
         return 0;
     }
 
-    if (!sa_collect_io_method_calls(&analysis, &io_calls, &io_call_count) ||
+    if (!dtintutils_res_collect_io_method_calls(&analysis, &io_calls, &io_call_count) ||
         io_call_count == 0 ||
-        !sa_analyze_open_sequence(&analysis, io_calls, io_call_count, &analyzed) ||
-        !sa_analyze_worker_allocate(&analysis, &analyzed)) {
-        if (io_calls != NULL) {
-            HeapFree(GetProcessHeap(), 0, io_calls);
-        }
-        sa_set_error(error, error_size,
-                     "queue_read external-read data flow could not be derived uniquely");
+        !dtintutils_res_analyze_open_sequence(&analysis, io_calls, io_call_count, &analyzed) ||
+        !dtintutils_res_analyze_worker_allocate(&analysis, &analyzed)) {
+        free(io_calls);
+        dtintutils_set_error(error, error_size,
+                             "queue_read external-read data flow could not be derived uniquely");
         return 0;
     }
 
-    HeapFree(GetProcessHeap(), 0, io_calls);
+    free(io_calls);
     *shape = analyzed;
     return 1;
 }

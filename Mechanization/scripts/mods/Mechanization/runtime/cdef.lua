@@ -40,10 +40,10 @@ if not pcall(ffi.typeof, "MechRuntime_CDEF") then
 		uint32_t MechRuntime_UnitMaterialAbiVersion(void);
 		uint32_t MechRuntime_UnitRigAbiVersion(void);
 		int32_t MechRuntime_UnitInitialize(char *error, size_t error_capacity);
-		int32_t MechRuntime_UnitBegin(char *error, size_t error_capacity);
-		int32_t MechRuntime_UnitPoll(char *error, size_t error_capacity);
-		int32_t MechRuntime_UnitRelease(char *error, size_t error_capacity);
-		int32_t MechRuntime_UnitReleaseSync(char *error, size_t error_capacity);
+		int32_t MechRuntime_UnitBegin(const char *recipe, char *error, size_t error_capacity);
+		int32_t MechRuntime_UnitPoll(const char *recipe, char *error, size_t error_capacity);
+		int32_t MechRuntime_UnitRelease(const char *recipe, char *error, size_t error_capacity);
+		int32_t MechRuntime_UnitReleaseSync(const char *recipe, char *error, size_t error_capacity);
 
 		typedef int MechRuntime_CDEF;
 	]])

@@ -607,6 +607,138 @@ return {
 			randomize_indexes = {},
 		},
 	},
+	dauntless_a = {
+		all = {
+			randomize_indexes_n = 0,
+			sound_events_n = 2,
+			sound_events = {
+				"loc_dauntless_a__com_wheel_vo_for_the_emperor_01",
+				"loc_dauntless_a__com_wheel_vo_for_the_emperor_02",
+			},
+			sound_events_duration = {
+				1.977542,
+				1.7675,
+			},
+			texts = {
+				"For the blessed God-Emperor!",
+				"For Saint Messelina!",
+			},
+			randomize_indexes = {},
+		},
+		prefer_fte = {
+			randomize_indexes_n = 0,
+			sound_events_n = 1,
+			sound_events = {
+				"loc_dauntless_a__com_wheel_vo_for_the_emperor_01",
+			},
+			sound_events_duration = {
+				1.977542,
+			},
+			texts = {
+				"For the blessed God-Emperor!",
+			},
+			randomize_indexes = {},
+		},
+	},
+	dauntless_b = {
+		all = {
+			randomize_indexes_n = 0,
+			sound_events_n = 2,
+			sound_events = {
+				"loc_dauntless_b__com_wheel_vo_for_the_emperor_01",
+				"loc_dauntless_b__com_wheel_vo_for_the_emperor_02",
+			},
+			sound_events_duration = {
+				1.766667,
+				1.751229,
+			},
+			texts = {
+				"For the almighty God-Emperor!",
+				"For Saint Messelina!",
+			},
+			randomize_indexes = {},
+		},
+		prefer_fte = {
+			randomize_indexes_n = 0,
+			sound_events_n = 1,
+			sound_events = {
+				"loc_dauntless_b__com_wheel_vo_for_the_emperor_01",
+			},
+			sound_events_duration = {
+				1.766667,
+			},
+			texts = {
+				"For the almighty God-Emperor!",
+			},
+			randomize_indexes = {},
+		},
+	},
+	dauntless_c = {
+		all = {
+			randomize_indexes_n = 0,
+			sound_events_n = 2,
+			sound_events = {
+				"loc_dauntless_c__com_wheel_vo_for_the_emperor_01",
+				"loc_dauntless_c__com_wheel_vo_for_the_emperor_02",
+			},
+			sound_events_duration = {
+				2.286375,
+				1.843396,
+			},
+			texts = {
+				"For the divine God-Emperor!",
+				"For Saint Messelina!",
+			},
+			randomize_indexes = {},
+		},
+		prefer_fte = {
+			randomize_indexes_n = 0,
+			sound_events_n = 1,
+			sound_events = {
+				"loc_dauntless_c__com_wheel_vo_for_the_emperor_01",
+			},
+			sound_events_duration = {
+				2.286375,
+			},
+			texts = {
+				"For the divine God-Emperor!",
+			},
+			randomize_indexes = {},
+		},
+	},
+	dauntless_d = {
+		all = {
+			randomize_indexes_n = 0,
+			sound_events_n = 2,
+			sound_events = {
+				"loc_dauntless_d__com_wheel_vo_for_the_emperor_01",
+				"loc_dauntless_d__com_wheel_vo_for_the_emperor_02",
+			},
+			sound_events_duration = {
+				1.670146,
+				1.490188,
+			},
+			texts = {
+				"For the God-Emperor!",
+				"For Saint Messelina!",
+			},
+			randomize_indexes = {},
+		},
+		prefer_fte = {
+			randomize_indexes_n = 0,
+			sound_events_n = 1,
+			sound_events = {
+				"loc_dauntless_d__com_wheel_vo_for_the_emperor_01",
+			},
+			sound_events_duration = {
+				1.670146,
+			},
+			texts = {
+				"For the God-Emperor!",
+			},
+			randomize_indexes = {},
+		},
+	},
 	ogryn_a = {
 		all = {
 			randomize_indexes_n = 0,

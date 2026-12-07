@@ -329,6 +329,10 @@ local loc = {
 		en = "CLVE", -- Cleave Efficiency
 		["zh-cn"] = "劈效", -- 劈裂效益
 	},
+	stat_loc_stats_display_capacity_stat = {
+		en = "CAP", -- Capacity
+		["zh-cn"] = "容量", -- 容量
+	},
 
 	-- Perks or blessings
 	-- Some of them may not available in game yet

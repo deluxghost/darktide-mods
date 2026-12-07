@@ -67,16 +67,17 @@ __declspec(dllexport) uint32_t MechRuntime_UnitRigAbiVersion(void);
 /* Lifecycle calls run on the initializing Lua thread.
  * Initialize installs process-lifetime source capture. Load the original
  * filtered dependencies before Begin and keep them until Release returns 0.
+ * Pass the vehicle recipe ID (for example "dozer" or "demolisher").
  * Initialize and Begin return 0 on success, -1 on error.
- * Poll: 0 pending, 1 ready (materials, arm, root loaded in order), -1 error.
+ * Poll: 0 pending, 1 ready, -1 error.
  * Release: 0 done, 1 pending, -1 error. Destroy all instances before Release. */
 __declspec(dllexport) int32_t MechRuntime_UnitInitialize(char *error, size_t error_capacity);
-__declspec(dllexport) int32_t MechRuntime_UnitBegin(char *error, size_t error_capacity);
-__declspec(dllexport) int32_t MechRuntime_UnitPoll(char *error, size_t error_capacity);
-__declspec(dllexport) int32_t MechRuntime_UnitRelease(char *error, size_t error_capacity);
+__declspec(dllexport) int32_t MechRuntime_UnitBegin(const char *recipe, char *error, size_t error_capacity);
+__declspec(dllexport) int32_t MechRuntime_UnitPoll(const char *recipe, char *error, size_t error_capacity);
+__declspec(dllexport) int32_t MechRuntime_UnitRelease(const char *recipe, char *error, size_t error_capacity);
 /* Exit-only: wait up to five seconds for preparation, then drain synchronously.
  * A worker timeout retains the lease. */
-__declspec(dllexport) int32_t MechRuntime_UnitReleaseSync(char *error, size_t error_capacity);
+__declspec(dllexport) int32_t MechRuntime_UnitReleaseSync(const char *recipe, char *error, size_t error_capacity);
 
 #ifdef __cplusplus
 }

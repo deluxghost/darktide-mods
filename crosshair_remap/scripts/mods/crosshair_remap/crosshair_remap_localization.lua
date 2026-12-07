@@ -6,6 +6,10 @@ local builtin_crosshairs_localization = {
 		en = "Chevron",
 		["zh-cn"] = "倒 V 形",
 	},
+	special_circle_crosshair = {
+		en = "Circle",
+		["zh-cn"] = "圆圈",
+	},
 	small_circle_crosshair = {
 		en = "Alternative Circle",
 		["zh-cn"] = "改版圆圈",
@@ -100,10 +104,6 @@ local localization = {
 	dot_crosshair = {
 		en = Localize("loc_setting_crosshair_type_override_dot"),
 	},
-	dot_special_crosshair = {
-		en = "Circle",
-		["zh-cn"] = "圆圈",
-	},
 	flamer_crosshair = {
 		en = "Flamer",
 		["zh-cn"] = "喷火",
@@ -134,10 +134,6 @@ local localization = {
 	melee_class = {
 		en = "Melee Weapons and Actions",
 		["zh-cn"] = "近战武器和动作",
-	},
-	melee_special_class = {
-		en = "Melee Weapon Special State",
-		["zh-cn"] = "近战武器特殊状态",
 	},
 	ability_class = {
 		en = "Combat Ability in Progress",
@@ -289,6 +285,15 @@ local localization = {
 	},
 	phosphor_pistol_class = {
 		en = Localize("loc_weapon_family_phosphor_pistol_p1_m1"),
+	},
+	crossbow_class = {
+		en = Localize("loc_weapon_family_crossbow_p1_m1"),
+	},
+	flamer_pistol_class = {
+		en = Localize("loc_weapon_family_flamer_pistol_p1_m1"),
+	},
+	meltagun_class = {
+		en = Localize("loc_weapon_family_meltagun_p1_m1"),
 	},
 
 	primary = {

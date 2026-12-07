@@ -15,6 +15,7 @@ local Surfaces = mod.load_module("physics/surfaces")
 local rotation_at = mod.load_module("physics/wheel_terrain").rotation
 local Vehicle = {}
 local EngineAudio = Settings.engine_audio
+local ArmAudio = Settings.arm_audio
 -- Retain failed teardown handles across reloads.
 local pending_cleanup = mod:persistent_table("dozer_pending_cleanup")
 local MAX_STEP = 1 / 60
@@ -155,6 +156,7 @@ Vehicle.create = function (world, position, yaw)
 	local attachments, headlight = {}, {}
 	local exhausts
 	local engine = { load = 0 }
+	local arm_audio = {}
 	local ok, vehicle = pcall(function ()
 		-- Spawn without the prop's flow; apply the facing correction below the gameplay root.
 		unit = assert(World.spawn_unit_ex(world, Settings.unit, nil, position, Quaternion.identity(), false), "Failed to spawn Dozer unit")
@@ -214,8 +216,12 @@ Vehicle.create = function (world, position, yaw)
 		WwiseWorld.set_source_parameter(engine.wwise, engine.source, "payload_speed", 0)
 		WwiseWorld.set_dry_environment_for_source(engine.wwise, engine.source, EngineAudio.idle_dry)
 		engine.event = assert(WwiseWorld.trigger_resource_event(engine.wwise, EngineAudio.event, engine.source), "Failed to start Dozer engine loop")
+		arm_audio.wwise = engine.wwise
+		arm_audio.source = assert(WwiseWorld.make_manual_source(arm_audio.wwise, arm_unit, Arm.shoulder_node(arm)), "Failed to create Dozer arm audio source")
+		WwiseWorld.set_dry_environment_for_source(arm_audio.wwise, arm_audio.source, ArmAudio.move_dry)
 		return {
 			engine = engine,
+			arm_audio = arm_audio,
 			unit = unit,
 			parts = { [unit] = true },
 			attachments = attachments,
@@ -244,7 +250,7 @@ Vehicle.create = function (world, position, yaw)
 	if not ok then
 		if unit then
 			local cleaned, cleanup_error = pcall(Vehicle.destroy, {
-				world = world, unit = unit, attachments = attachments, headlight = headlight, exhausts = exhausts, engine = engine,
+				world = world, unit = unit, attachments = attachments, headlight = headlight, exhausts = exhausts, engine = engine, arm_audio = arm_audio,
 			})
 			if not cleaned then
 				error(string.format("%s; Dozer rollback failed: %s", tostring(vehicle), tostring(cleanup_error)), 0)
@@ -364,6 +370,50 @@ Vehicle.animate = function (v, dt)
 		WwiseWorld.set_source_parameter(engine.wwise, engine.source, "payload_speed", engine.load * EngineAudio.max_payload_speed)
 		WwiseWorld.set_dry_environment_for_source(engine.wwise, engine.source, math.lerp(EngineAudio.idle_dry, EngineAudio.loaded_dry, engine.load))
 	end
+	local arm = Vehicle.arm(v)
+	local arm_audio = v.arm_audio
+	if arm and arm_audio and arm_audio.source and dt > 0 then
+		local yaw, shoulder, elbow, wrist, extension, closure = Arm.parameters(arm)
+		if arm_audio.last_yaw ~= nil then
+			local dyaw = (yaw - arm_audio.last_yaw + math.pi) % (2 * math.pi) - math.pi
+			local delta = math.abs(dyaw) + math.abs(shoulder - arm_audio.last_shoulder)
+				+ math.abs(elbow - arm_audio.last_elbow) + math.abs(wrist - arm_audio.last_wrist) * 0.6
+				+ math.abs(extension - arm_audio.last_extension) * 2.5
+			local moving = delta / dt > ArmAudio.stop_speed
+			arm_audio.idle = moving and 0 or (arm_audio.idle or 0) + dt
+			arm_audio.travel = moving and ((arm_audio.travel or 0) + delta) or (arm_audio.moving and (arm_audio.travel or 0) or 0)
+			if moving and not arm_audio.moving and arm_audio.travel >= ArmAudio.start_travel then
+				if arm_audio.stop_event then
+					WwiseWorld.stop_event(arm_audio.wwise, arm_audio.stop_event)
+					arm_audio.stop_event = nil
+				end
+				arm_audio.move_event = WwiseWorld.trigger_resource_event(arm_audio.wwise, ArmAudio.move_start, arm_audio.source)
+				arm_audio.moving = true
+			elseif moving and arm_audio.moving and (not arm_audio.move_event or not WwiseWorld.is_playing(arm_audio.wwise, arm_audio.move_event)) then
+				arm_audio.move_event = WwiseWorld.trigger_resource_event(arm_audio.wwise, ArmAudio.move_start, arm_audio.source)
+			elseif arm_audio.moving and arm_audio.idle >= ArmAudio.stop_delay then
+				if arm_audio.move_event then
+					WwiseWorld.stop_event(arm_audio.wwise, arm_audio.move_event)
+					arm_audio.move_event = nil
+				end
+				arm_audio.stop_event = WwiseWorld.trigger_resource_event(arm_audio.wwise, ArmAudio.move_stop, arm_audio.source)
+				arm_audio.moving = false
+				arm_audio.travel = 0
+			end
+			if arm_audio.last_closure <= 0.05 and closure > 0.05 then
+				WwiseWorld.trigger_resource_event(arm_audio.wwise, ArmAudio.clamp_start, arm_audio.source)
+			end
+			if arm_audio.last_closure < 0.85 and closure >= 0.85 then
+				WwiseWorld.trigger_resource_event(arm_audio.wwise, ArmAudio.clamp_hit, arm_audio.source)
+			end
+		end
+		arm_audio.last_yaw = yaw
+		arm_audio.last_shoulder = shoulder
+		arm_audio.last_elbow = elbow
+		arm_audio.last_wrist = wrist
+		arm_audio.last_extension = extension
+		arm_audio.last_closure = closure
+	end
 end
 
 Vehicle.arm = function (v)
@@ -387,6 +437,21 @@ end
 Vehicle.destroy = function (v)
 	-- Take cleanup ownership before any engine call can fail.
 	pending_cleanup[v.unit] = v
+	local arm_audio = v.arm_audio
+	if arm_audio then
+		if arm_audio.moving and arm_audio.source then
+			WwiseWorld.trigger_resource_event(arm_audio.wwise, ArmAudio.move_stop, arm_audio.source)
+			arm_audio.moving = false
+		end
+		if arm_audio.move_event then
+			WwiseWorld.stop_event(arm_audio.wwise, arm_audio.move_event)
+			arm_audio.move_event = nil
+		end
+		if arm_audio.source then
+			WwiseWorld.destroy_manual_source(arm_audio.wwise, arm_audio.source)
+			arm_audio.source = nil
+		end
+	end
 	local engine = v.engine
 	if engine then
 		if engine.event then

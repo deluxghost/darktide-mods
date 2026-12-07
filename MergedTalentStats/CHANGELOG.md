@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+
+- Fixed for Patch 1.14
+
 ## 1.1.4
 
 - Fixed for the Depths of the Damned update

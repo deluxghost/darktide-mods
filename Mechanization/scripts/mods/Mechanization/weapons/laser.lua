@@ -108,21 +108,21 @@ Laser.trace = function (v, position, rotation, range, radius)
 	return selected and selected[1] or position + direction * range, selected
 end
 
-Laser.effect = function (world, position, rotation, endpoint, hit, settings)
+Laser.effect = function (world, position, rotation, endpoint, hit, settings, particle_group)
 	local direction = Quaternion.forward(rotation)
 	local distance = math.max(0, Vector3.dot(endpoint - position, direction))
 	local muzzle_scale = settings.muzzle_scale
-	World.create_particles(world, MUZZLE, position, rotation, Vector3(muzzle_scale, muzzle_scale, muzzle_scale))
-	local beam = World.create_particles(world, BEAM, position, rotation)
+	World.create_particles(world, MUZZLE, position, rotation, Vector3(muzzle_scale, muzzle_scale, muzzle_scale), particle_group)
+	local beam = World.create_particles(world, BEAM, position, rotation, nil, particle_group)
 	local variable = World.find_particles_variable(world, BEAM, "hit_distance")
 	World.set_particles_variable(world, beam, variable, Vector3(settings.beam_width, distance, distance))
 	local scale = Vector3(settings.trail_scale, 1, settings.trail_scale)
 	for offset = 1, distance - TRAIL_LENGTH, TRAIL_LENGTH do
-		World.create_particles(world, TRAIL, position + direction * offset, rotation, scale)
+		World.create_particles(world, TRAIL, position + direction * offset, rotation, scale, particle_group)
 	end
 	if hit then
 		local impact_scale = settings.impact_scale
-		World.create_particles(world, IMPACT, endpoint, Quaternion.look(-direction), Vector3(impact_scale, impact_scale, impact_scale))
+		World.create_particles(world, IMPACT, endpoint, Quaternion.look(-direction), Vector3(impact_scale, impact_scale, impact_scale), particle_group)
 	end
 end
 

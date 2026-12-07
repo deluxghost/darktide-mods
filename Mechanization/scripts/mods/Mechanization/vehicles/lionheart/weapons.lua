@@ -64,8 +64,10 @@ Weapons.update = function (vehicle, v, time)
 
 	v.shell = nil
 	local endpoint = shell.position:unbox()
+	local owner = v.occupants[1]
+	local attacker = ALIVE[shell.attacker] and shell.attacker or (owner and ALIVE[owner.unit] and owner.unit or nil)
 	Explosion.create_explosion(
-		v.world, World.physics_world(v.world), endpoint, shell.rotation:unbox(), shell.attacker,
+		v.world, World.physics_world(v.world), endpoint, shell.rotation:unbox(), attacker,
 		v.weapon_profiles.main, 500, 1, "ranged", false, false
 	)
 	return { weapon = "main", phase = "impact", endpoint = { endpoint.x, endpoint.y, endpoint.z }, hit = true }
@@ -79,7 +81,7 @@ Weapons.effect = function (vehicle, v, event)
 			vehicle.fire_fx(v)
 		else
 			local endpoint = Vector3(unpack(event.endpoint))
-			World.create_particles(v.world, SHELL_IMPACT, endpoint, Quaternion.identity())
+			World.create_particles(v.world, SHELL_IMPACT, endpoint, Quaternion.identity(), nil, v.particle_group)
 			local source = WwiseWorld.make_auto_source(v.wwise, endpoint)
 			WwiseWorld.trigger_resource_event(v.wwise, SHELL_EXPLOSION_SOUND, source)
 		end
@@ -88,7 +90,7 @@ Weapons.effect = function (vehicle, v, event)
 
 	vehicle.pose(v)
 	local position, rotation = vehicle.front_muzzle(v)
-	Laser.effect(v.world, position, rotation, Vector3(unpack(event.endpoint)), event.hit, LASER_EFFECT)
+	Laser.effect(v.world, position, rotation, Vector3(unpack(event.endpoint)), event.hit, LASER_EFFECT, v.particle_group)
 	WwiseWorld.trigger_resource_event(v.wwise, "wwise/events/world/play_valkyrie_lascannon_near", v.source)
 end
 

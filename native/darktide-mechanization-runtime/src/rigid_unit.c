@@ -9,7 +9,9 @@
 #define MECH_MAX_OUTPUT (64u * 1024u * 1024u)
 #define MECH_MAX_PARTS 254u
 #define MECH_MAX_FACE_SLOTS 16u
+#define MECH_TERMINAL_MESH UINT32_C(0x4000)
 #define MECH_STREAMED_MESH UINT32_C(0x10000)
+#define MECH_RIGID_UNIT_VERSION 118u
 
 _Static_assert(sizeof(float) == 4 && FLT_RADIX == 2, "Unit format requires binary32 floats");
 
@@ -314,8 +316,8 @@ static uint32_t mech_hash32(const char *name) {
 
 typedef struct { uint32_t alias; uint64_t resource; const char *name; } MechMaterial;
 
-/* The v115 material tail has a blob and default material before sorted, packed
- * (IdString32, IdString64) entries. Only an empty secondary tail is supported. */
+/* The verified v118 material tail has a blob and default material before
+ * sorted, packed (IdString32, IdString64) entries and eight zero words after. */
 static int mech_read_materials(MechReader *reader, MechBytes *before, MechBytes *records, MechBytes *after) {
     size_t start = reader->offset;
     mech_blob(reader);
@@ -329,7 +331,7 @@ static int mech_read_materials(MechReader *reader, MechBytes *before, MechBytes 
         if (mech_word(records->data + (size_t)i * 12) <= mech_word(records->data + (size_t)(i - 1) * 12)) return 0;
     start = reader->offset;
     /* Secondary material map, bindings, blob, optional records, skeleton ID, final records. */
-    for (unsigned i = 0; i < 7; ++i) if (mech_u32(reader) != 0) return 0;
+    for (unsigned i = 0; i < 8; ++i) if (mech_u32(reader) != 0) return 0;
     if (reader->failed || reader->offset != reader->size) return 0;
     *after = (MechBytes){reader->data + start, (uint32_t)(reader->offset - start)};
     return 1;
@@ -688,7 +690,8 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     MechMesh *meshes = NULL;
     MechLod *lods = NULL;
     struct { uint32_t first, count; } *part_mesh = NULL;
-    uint8_t *streamed = NULL, *recipe_geometry = NULL, *reuse_part = NULL;
+    uint8_t *streamed = NULL, *recipe_geometry = NULL, *reuse_part = NULL, *deferred_geo = NULL;
+    uint32_t *geo_remap = NULL;
     uint32_t geometry_count = 0, mesh_count = 0, lod_count = 0, node_count = 0;
     uint32_t parts = 0, reused_meshes = 0, part_faces = 0;
     uint32_t part_names[MECH_MAX_PARTS];
@@ -731,7 +734,7 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     if (recipe->stream_size != 0 &&
         (stream_size != recipe->stream_size || mech_hash64(stream_data, stream_size) != recipe->stream_hash)) goto finish;
     failure = "Unsupported rigid unit header or geometry records";
-    if (mech_u32(&reader) != 115) goto finish;
+    if (mech_u32(&reader) != MECH_RIGID_UNIT_VERSION) goto finish;
     geometry_count = mech_u32(&reader);
     if (geometry_count == 0 || geometry_count > 4096) goto finish;
     geometries = calloc(geometry_count, sizeof(*geometries));
@@ -739,8 +742,11 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     parts_by_geometry = calloc((size_t)geometry_count * part_count, sizeof(*parts_by_geometry));
     streamed = calloc(geometry_count, 1);
     recipe_geometry = calloc(geometry_count, 1);
+    deferred_geo = calloc(geometry_count, 1);
+    geo_remap = calloc(geometry_count, sizeof(*geo_remap));
     if (recipe->allow_full_partition) reuse_part = calloc(geometry_count, 1);
-    if (geometries == NULL || body == NULL || parts_by_geometry == NULL || streamed == NULL || recipe_geometry == NULL ||
+    if (geometries == NULL || body == NULL || parts_by_geometry == NULL || streamed == NULL ||
+        recipe_geometry == NULL || deferred_geo == NULL || geo_remap == NULL ||
         (recipe->allow_full_partition && reuse_part == NULL)) goto finish;
     for (size_t i = 0; i < recipe->component_count; ++i) {
         const MechRigidUnitComponent *component = &recipe->components[i];
@@ -772,11 +778,19 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     }
     for (uint32_t index = 0; index < geometry_count && !reader.failed; ++index) mech_read_geometry(&reader, &geometries[index]);
     if (reader.failed) goto finish;
-    size_t prefix_offset = reader.offset;
-    /* Skin and animated source rigs are not described by the rigid recipe. */
-    if (mech_u32(&reader) != 0 || mech_blob(&reader).size != 0 ||
-        mech_u32(&reader) != 0 || reader.failed) goto finish;
-    prefix_meta = (MechBytes){ reader.data + prefix_offset, (uint32_t)(reader.offset - prefix_offset) };
+    /* Skin rigs are not described by the rigid recipe. Non-skinned simple
+     * animation tables on static props are stripped because appended part
+     * nodes change the scene graph node count. */
+    if (mech_u32(&reader) != 0) goto finish;
+    mech_blob(&reader);
+    uint32_t anim_groups = mech_u32(&reader);
+    for (uint32_t g = 0; g < anim_groups && !reader.failed; ++g) {
+        mech_u32(&reader);
+        mech_words(&reader);
+    }
+    if (reader.failed) goto finish;
+    static const uint8_t empty_prefix_meta[12] = {0};
+    prefix_meta = (MechBytes){ empty_prefix_meta, sizeof(empty_prefix_meta) };
     node_count = mech_u32(&reader);
     if (node_count == 0 || node_count > UINT16_MAX - part_count) goto finish;
     node_local = mech_slice(&reader, (size_t)node_count * 60);
@@ -841,6 +855,7 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     for (uint32_t i = 0; i < 5; ++i) if (mech_u32(&reader) != 0) goto finish;
     mech_take(&reader, 1);
     mech_blob(&reader);
+    if (mech_blob(&reader).size != 0) goto finish; /* Verified v118 extra empty field. */
     mech_blob(&reader);
     uint32_t visibility_groups = mech_u32(&reader);
     for (uint32_t i = 0; i < visibility_groups && !reader.failed; ++i) { mech_take(&reader, 4); mech_words(&reader); }
@@ -852,7 +867,7 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     tail_before_finder = (MechBytes){ reader.data + tail_offset, (uint32_t)(finder_offset - tail_offset) };
     tail_after_finder = (MechBytes){ reader.data + reader.offset, (uint32_t)(payload_size - reader.offset) };
     if (recipe->face_slot_count) {
-        failure = "Unsupported v115 material table or face slot mapping";
+        failure = "Unsupported v118 material table or face slot mapping";
         if (!mech_read_materials(&reader, &material_before, &material_records, &material_after) ||
             !mech_material_overrides(recipe, material_records, added_materials, &added_material_count)) goto finish;
         for (uint32_t i = 0; i < geometry_count; ++i) {
@@ -918,22 +933,45 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
     if (parts + reused_meshes == 0 || part_faces == 0) goto finish;
 
     failure = "Derived rigid unit could not be serialized";
-    mech_put(&writer, 115);
+    /* UnitResource::create_render_objects exits its geometry loop early upon
+     * encountering a mesh with flag 0x4000. Keep such geometries at the end of
+     * the geometry table so all appended part geometries are uploaded first. */
+    for (uint32_t mesh = 0; mesh < mesh_count; ++mesh) {
+        uint32_t geometry = mech_word(meshes[mesh].data + 8);
+        if (geometry != 0 && (mech_word(meshes[mesh].data + 16) & MECH_TERMINAL_MESH) != 0 && !recipe_geometry[geometry - 1]) {
+            deferred_geo[geometry - 1] = 1;
+        }
+    }
+    mech_put(&writer, MECH_RIGID_UNIT_VERSION);
     mech_put(&writer, geometry_count + parts);
+    uint32_t written_geos = 0;
     for (uint32_t index = 0; index < geometry_count; ++index) {
+        if (deferred_geo[index]) continue;
         uint32_t reused = reuse_part ? reuse_part[index] : 0;
         const MechGeometry *current = body[index].streams ? &body[index] : &geometries[index];
         if (reused) current = &parts_by_geometry[(size_t)index * part_count + reused - 1];
         mech_write_geometry(&writer, current);
+        geo_remap[index] = ++written_geos;
     }
+    const uint32_t added_geo_base = written_geos;
     for (uint32_t mesh = 0; mesh < mesh_count; ++mesh) {
         if (part_mesh[mesh].count == 0) continue;
         uint32_t geometry = mech_word(meshes[mesh].data + 8) - 1;
         uint32_t reused = reuse_part ? reuse_part[geometry] : 0;
         const MechGeometry *split = &parts_by_geometry[(size_t)geometry * part_count];
-        for (uint32_t part = 0; part < part_count; ++part)
-            if (part + 1 != reused && split[part].part_faces) mech_write_geometry(&writer, &split[part]);
+        for (uint32_t part = 0; part < part_count; ++part) {
+            if (part + 1 != reused && split[part].part_faces) {
+                mech_write_geometry(&writer, &split[part]);
+                ++written_geos;
+            }
+        }
     }
+    for (uint32_t index = 0; index < geometry_count; ++index) {
+        if (!deferred_geo[index]) continue;
+        mech_write_geometry(&writer, &geometries[index]);
+        geo_remap[index] = ++written_geos;
+    }
+    if (written_geos != geometry_count + parts) goto finish;
     mech_copy(&writer, prefix_meta);
     mech_put(&writer, node_count + part_count);
     const float local_identity[15] = { 1,0,0, 0,1,0, 0,0,1, 0,0,0, 1,1,1 };
@@ -953,7 +991,9 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
         uint32_t geometry = mech_word(meshes[mesh].data + 8);
         uint32_t reused = reuse_part && geometry ? reuse_part[geometry - 1] : 0;
         if (reused && !mech_bind_part_mesh(&meshes[mesh], recipe->mesh_name_prefix, mesh, reused - 1, node_count)) goto finish;
-        mech_write(&writer, meshes[mesh].data, sizeof(meshes[mesh].data));
+        MechMesh out_mesh = meshes[mesh];
+        if (geometry != 0) mech_set_word(out_mesh.data + 8, geo_remap[geometry - 1]);
+        mech_write(&writer, out_mesh.data, sizeof(out_mesh.data));
     }
     uint32_t added = 0;
     for (uint32_t mesh = 0; mesh < mesh_count; ++mesh) {
@@ -965,7 +1005,7 @@ int MechRigidUnit_Prepare(const void *payload, size_t payload_size,
             if (index + 1 == reused || !split[index].part_faces) continue;
             MechMesh part = meshes[mesh];
             if (!mech_bind_part_mesh(&part, recipe->mesh_name_prefix, mesh, index, node_count)) goto finish;
-            mech_set_word(part.data + 8, geometry_count + ++added);
+            mech_set_word(part.data + 8, added_geo_base + ++added);
             mech_write(&writer, part.data, sizeof(part.data));
         }
     }
@@ -1023,7 +1063,7 @@ finish:
     if (body) for (uint32_t i = 0; i < geometry_count; ++i) mech_free_filtered(&body[i]);
     if (parts_by_geometry) for (size_t i = 0; i < (size_t)geometry_count * recipe->part_count; ++i) mech_free_filtered(&parts_by_geometry[i]);
     if (lods) for (uint32_t i = 0; i < lod_count; ++i) free(lods[i].steps);
-    free(reuse_part); free(recipe_geometry); free(streamed); free(geometries); free(body); free(parts_by_geometry);
+    free(reuse_part); free(recipe_geometry); free(deferred_geo); free(geo_remap); free(streamed); free(geometries); free(body); free(parts_by_geometry);
     free(meshes); free(lods); free(part_mesh); free(writer.data);
     return result;
 }

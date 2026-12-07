@@ -88,8 +88,9 @@ int sa_load_external_resource(
 
     type_hash = sa_resource_hash(resource_type, type_name_length);
     resource_hash = sa_resource_hash(resource_name, resource_name_length);
-    if (!sa_validate_resource_type(&g_engine, type_hash, resource_type,
-                                   error_buffer, error_buffer_size)) {
+    if (!dtintutils_resource_validate_type(
+            g_engine.resource_manager_slot, &g_engine.type_layout,
+            type_hash, resource_type, error_buffer, error_buffer_size)) {
         return 0;
     }
     manager = *g_engine.resource_manager_slot;

@@ -1,8 +1,8 @@
 {
   "unit": "content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_01",
   "hash": "ed09441eddaa747c",
-  "payload_hash": "d5666118512cc98d",
-  "payload_bytes": 1294429,
+  "payload_hash": "bb59aaf885738403",
+  "payload_bytes": 1294437,
   "stream_hash": "dd351a5ed42d4e90",
   "stream_bytes": 2856772,
   "geometry_policy": {"full": [1, 2, 3, 4], "wheel_overlays": [0]},

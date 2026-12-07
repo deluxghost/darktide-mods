@@ -63,8 +63,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="include\dtintutils.h" />
+    <ClInclude Include="include\dtintutils_resource.h" />
     <ClInclude Include="src\dtintutils_internal.h" />
     <ClInclude Include="src\dtintutils_locator_internal.h" />
+    <ClInclude Include="src\resource_layout\internal.h" />
     <ClInclude Include="third_party\minhook\include\MinHook.h" />
     <ClInclude Include="third_party\minhook\src\buffer.h" />
     <ClInclude Include="third_party\minhook\src\trampoline.h" />
@@ -81,6 +83,7 @@
     <ClCompile Include="src\locator_common.c" />
     <ClCompile Include="src\locator_sources.c" />
     <ClCompile Include="src\memory.c" />
+    <ClCompile Include="src\resource_layout.c" />
     <ClCompile Include="src\scan.c" />
     <ClCompile Include="third_party\minhook\src\buffer.c"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
     <ClCompile Include="third_party\minhook\src\hook.c"><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>

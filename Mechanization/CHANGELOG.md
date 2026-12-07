@@ -2,9 +2,12 @@
 
 ## 1.5.0
 
+- Fixed for Patch 1.14
 - Vehicle assets are now loaded asynchronously on demand and automatically unloaded after being unused
 - Reduced resource loading and memory usage
+- Added standard Leman Russ Demolisher with side multi-meltas
 - Added Galvanic Servohauler with a controllable grabber arm
+- Added Chimera Armoured Transport with a lascannon, a flamer and side lasguns
 - Added vehicle headlights and illuminated lenses
 - Improved vehicle steering, wheel rolling and terrain handling
 

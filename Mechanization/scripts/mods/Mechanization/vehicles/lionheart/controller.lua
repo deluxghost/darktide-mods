@@ -117,8 +117,9 @@ Vehicle.create = function (world, position, yaw)
 		turn = 0,
 		left_speed = 0,
 		right_speed = 0,
-		left = capture_tracks(unit, "l"),
-		right = capture_tracks(unit, "r"),
+		-- Authored track locators are named from the front view: "r" is at -X (left), "l" is at +X (right).
+		left = capture_tracks(unit, "r"),
+		right = capture_tracks(unit, "l"),
 		yaw_node = Unit.node(unit, "j_turret_yaw"),
 		muzzle_node = Unit.node(unit, "muzzle_flash"),
 		front_node = Unit.node(unit, "j_frontgun_com_01"),
@@ -180,8 +181,8 @@ local function move (v, input, dt, vehicles)
 	if GroundInertia.step(v, Terrain.height(v.world, origin, current_rotation), current_rotation, dt, vehicles) then
 		v.turn = 0
 		if v.airborne then
-			v.left_speed = v.drive_speed + v.turn_velocity * Settings.track_half_width
-			v.right_speed = v.drive_speed - v.turn_velocity * Settings.track_half_width
+			v.left_speed = v.drive_speed - v.turn_velocity * Settings.track_half_width
+			v.right_speed = v.drive_speed + v.turn_velocity * Settings.track_half_width
 		else
 			v.turn_velocity = 0
 			v.left_speed, v.right_speed = v.speed, v.speed
@@ -221,8 +222,8 @@ local function move (v, input, dt, vehicles)
 	local horizontal = Vector3.flat(position - origin)
 	v.speed = Vector3.length(horizontal) / dt * (v.drive_speed < 0 and -1 or 1)
 	v.turn_velocity = math.min(math.abs(v.turn_velocity), math.abs(v.turn)) * (v.turn_velocity < 0 and -1 or 1)
-	v.left_speed = v.speed + v.turn * Settings.track_half_width
-	v.right_speed = v.speed - v.turn * Settings.track_half_width
+	v.left_speed = v.speed - v.turn * Settings.track_half_width
+	v.right_speed = v.speed + v.turn * Settings.track_half_width
 	GroundInertia.record(v, origin, dt, terminal)
 end
 
@@ -236,15 +237,15 @@ Vehicle.step = function (v, input, dt, vehicles)
 		move(v, input, dt / count, vehicles)
 		Script.set_temp_count(vectors, quaternions, matrices)
 	end
+	Vehicle.pose(v)
+	local body_rotation = Terrain.rotation(v.yaw, v.normal:unbox())
+	local inverse_body = Quaternion.inverse(body_rotation)
 	local main = input.actions.main
 	if main then
 		local pivot = Vehicle.muzzle(v)
 		local direction = View.direction(v, main.yaw, main.pitch, pivot, Settings.shot_range)
-		local body = Terrain.rotation(v.yaw, v.normal:unbox())
-		local main_direction = Quaternion.rotate(Quaternion.inverse(body), direction)
-		local main_rotation = Quaternion.look(main_direction)
-		local desired_yaw = v.yaw + Quaternion.yaw(main_rotation)
-		local desired_pitch = (Quaternion.pitch(main_rotation) + math.pi) % TAU - math.pi
+		local main_yaw, desired_pitch = View.angles(Quaternion.rotate(inverse_body, direction))
+		local desired_yaw = v.yaw + main_yaw
 		local turn = math.clamp(angle_delta(desired_yaw, v.turret_yaw), -Settings.turret_speed * dt, Settings.turret_speed * dt)
 		v.turret_yaw = v.turret_yaw + turn
 		v.pitch = approach(v.pitch, math.clamp(desired_pitch, Settings.min_pitch, Settings.max_pitch), Settings.pitch_speed * dt)
@@ -253,13 +254,9 @@ Vehicle.step = function (v, input, dt, vehicles)
 	if not front then
 		return
 	end
-	local body_rotation = Terrain.rotation(v.yaw, v.normal:unbox())
 	local pivot = Vehicle.front_muzzle(v)
 	local direction = View.direction(v, front.yaw, front.pitch, pivot, Settings.shot_range)
-	local local_direction = Quaternion.rotate(Quaternion.inverse(body_rotation), direction)
-	local front_rotation = Quaternion.look(local_direction)
-	local front_yaw = angle_delta(Quaternion.yaw(front_rotation), 0)
-	local front_pitch = angle_delta(Quaternion.pitch(front_rotation), 0)
+	local front_yaw, front_pitch = View.angles(Quaternion.rotate(inverse_body, direction))
 	local target_yaw = math.clamp(front_yaw, -Settings.front_yaw_limit, Settings.front_yaw_limit)
 	local target_pitch = math.clamp(front_pitch, Settings.front_min_pitch, Settings.front_max_pitch)
 	v.front_yaw = approach(v.front_yaw, target_yaw, Settings.front_turn_speed * dt)
@@ -334,7 +331,7 @@ end
 Vehicle.fire_fx = function (v)
 	Vehicle.pose(v)
 	local position, rotation = Vehicle.muzzle(v)
-	World.create_particles(v.world, "content/fx/particles/environment/no_mans_land/tank_muzzle_flash", position, rotation)
+	World.create_particles(v.world, "content/fx/particles/environment/no_mans_land/tank_muzzle_flash", position, rotation, nil, v.particle_group)
 end
 
 Vehicle.destroy = function (v)

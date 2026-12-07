@@ -123,7 +123,7 @@ Tagging.install = function (session)
 			local radius = math.max(1, distance * 0.052)
 			local rewind = LagCompensation.rewind_miliseconds(true, not owner.remote, owner)
 			local hits = PhysicsWorld.linear_sphere_sweep(physics, eye, eye + forward * (distance + radius), radius, 128,
-				"types", "both", "collision_filter", "filter_player_ping_target_validation", "rewind_ms", rewind, "report_initial_overlap", true)
+				"types", "both", "collision_filter", "filter_player_ping_target_validation", "rewind_ms", rewind, "report_initial_overlap")
 			for _, hit in ipairs(hits or {}) do
 				if Actor.unit(hit.actor) == target then
 					-- The broad sweep still requires line of sight past walls and hulls.

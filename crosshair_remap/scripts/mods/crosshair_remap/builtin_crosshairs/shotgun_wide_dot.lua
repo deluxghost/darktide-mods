@@ -39,6 +39,7 @@ end
 template.create_widget_defintion = function (template, scenegraph_id)
 	return UIWidget.create_definition({
 		Crosshair.center_dot(),
+		Crosshair.center_dot_special(),
 		Crosshair.hit_indicator_segment("top_left"),
 		Crosshair.hit_indicator_segment("bottom_left"),
 		Crosshair.hit_indicator_segment("top_right"),
@@ -56,7 +57,7 @@ template.on_enter = function (widget, template, data)
 	return
 end
 
-template.update_function = function (parent, ui_renderer, widget, template, crosshair_settings, dt, t, draw_hit_indicator)
+template.update_function = function (parent, ui_renderer, widget, template, crosshair_settings, dt, t, draw_hit_indicator, show_dot_special_crosshair)
 	local style = widget.style
 	local hit_progress, hit_color, hit_weakspot = parent:hit_indicator()
 	local yaw, pitch = parent:_spread_yaw_pitch(dt)
@@ -76,6 +77,9 @@ template.update_function = function (parent, ui_renderer, widget, template, cros
 		right_style.offset[1] = spread_offset_x + HALF_SIZE_X * 2
 		right_style.offset[2] = 0
 	end
+
+	widget.style.center.visible = not show_dot_special_crosshair
+	widget.style.center_special.visible = show_dot_special_crosshair
 
 	Crosshair.update_hit_indicator(style, hit_progress, hit_color, hit_weakspot, draw_hit_indicator)
 end

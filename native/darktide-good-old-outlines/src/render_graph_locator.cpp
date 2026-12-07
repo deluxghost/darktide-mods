@@ -63,7 +63,10 @@ bool locate_context_release(const DtIntUtilsModule &image, const DtIntUtilsFunct
         if (dtintutils_function_containing(&image, calls[index], &function) &&
             function.size < 512 &&
             engine::function_has_numeric(function, engine::RendererThreaded) &&
-            engine::function_has_numeric(function, 0x10) &&
+            // R9D = 0x48 (payload size), LEA EDX,[R9-0x39] (release command 0xf).
+            engine::function_has_numeric(function, 0x48) &&
+            engine::function_has_numeric(function, -0x39) &&
+            engine::function_has_numeric(function, 0xb0) &&
             calls_function(image, function, enqueue.start)) {
             release = function;
             ++matches;

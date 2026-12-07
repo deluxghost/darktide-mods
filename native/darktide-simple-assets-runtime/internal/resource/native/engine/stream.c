@@ -104,6 +104,18 @@ static void *sa_open_stream_hook(
     return output;
 }
 
+static int sa_stream_queue_body(const SaFunction *entry, SaFunction *body) {
+    DtIntUtilsEntrySnapshot snapshot;
+
+    return g_queue_request_hook_state.active &&
+        g_queue_request_hook_state.target == entry->start &&
+        dtintutils_hook_snapshot_entry(
+            entry->start, entry->size,
+            sa_beta_queue_entry, SA_ARRAY_COUNT(sa_beta_queue_entry), &snapshot) &&
+        snapshot.detour_kind != DTINTUTILS_DETOUR_NONE &&
+        dtintutils_function_body_after_snapshot(entry, &snapshot, body);
+}
+
 static BOOL CALLBACK sa_initialize_stream_runtime(PINIT_ONCE once, PVOID parameter, PVOID *context) {
     enum {
         SA_STREAM_FUNCTION_QUEUE_REQUEST,
@@ -118,11 +130,25 @@ static BOOL CALLBACK sa_initialize_stream_runtime(PINIT_ONCE once, PVOID paramet
         "stingray::ResourceManager::open_stream",
         "stingray::FileClient::open_input",
     };
-    SaFunction functions[SA_STREAM_FUNCTION_COUNT];
+    SaFunction functions[SA_STREAM_FUNCTION_COUNT], queue_body, callback_body, open_stream_body;
     SaStreamRequestShape request_shape;
     SaOpenStreamShape shape;
     const uint8_t *path_join_target;
+    DtIntUtilsEntrySnapshot callback_snapshot;
+    DtIntUtilsEntrySnapshot open_stream_snapshot;
+    DtIntUtilsEntrySnapshot path_join_snapshot;
+    DtIntUtilsFunction path_join_function;
     DtIntUtilsHookRequest hooks[2];
+    static const DtIntUtilsPatternByte path_entry[] = {
+        {0x48,0},{0x89,0},{0x5c,0},{0x24,0},{0x08,0},
+        {0x48,0},{0x89,0},{0x6c,0},{0x24,0},{0x10,0},
+        {0x48,0},{0x89,0},{0x74,0},{0x24,0},{0x18,0},
+    };
+    static const DtIntUtilsPatternByte stream_entry[] = {
+        {0x48,0},{0x89,0},{0x5c,0},{0x24,0},{0x10,0},
+        {0x48,0},{0x89,0},{0x7c,0},{0x24,0},{0x18,0},
+        {0x55,0},{0x41,0},{0x54,0},{0x41,0},{0x55,0},
+    };
 
     (void)once;
     (void)parameter;
@@ -136,18 +162,53 @@ static BOOL CALLBACK sa_initialize_stream_runtime(PINIT_ONCE once, PVOID paramet
     memset(&request_shape, 0, sizeof(request_shape));
     if (!dtintutils_find_unique_functions_by_exact_strings(
             &g_image, function_anchors, functions, SA_STREAM_FUNCTION_COUNT,
-            g_stream_initialize_error, sizeof(g_stream_initialize_error)) ||
-        !sa_analyze_stream_location_shape(
-            &functions[SA_STREAM_FUNCTION_QUEUE_REQUEST],
-            &functions[SA_STREAM_FUNCTION_CALLBACK_PROCESS],
+            g_stream_initialize_error, sizeof(g_stream_initialize_error))) return TRUE;
+    if (!sa_stream_queue_body(&functions[SA_STREAM_FUNCTION_QUEUE_REQUEST], &queue_body)) {
+        sa_set_error(g_stream_initialize_error, sizeof(g_stream_initialize_error),
+                     "queue_request hook chain or verified test entry tail changed before stream initialization");
+        return TRUE;
+    }
+    if (!dtintutils_hook_snapshot_entry(
+            functions[SA_STREAM_FUNCTION_CALLBACK_PROCESS].start,
+            functions[SA_STREAM_FUNCTION_CALLBACK_PROCESS].size,
+            sa_beta_callback_entry, SA_ARRAY_COUNT(sa_beta_callback_entry), &callback_snapshot) ||
+        !dtintutils_function_body_after_snapshot(
+            &functions[SA_STREAM_FUNCTION_CALLBACK_PROCESS], &callback_snapshot, &callback_body)) {
+        sa_set_error(g_stream_initialize_error, sizeof(g_stream_initialize_error),
+                     "callback_thread_process_request has neither the verified entry nor a recognized chainable detour");
+        return TRUE;
+    }
+    if (!dtintutils_hook_snapshot_entry(
+            functions[SA_STREAM_FUNCTION_OPEN_STREAM].start,
+            functions[SA_STREAM_FUNCTION_OPEN_STREAM].size,
+            stream_entry, SA_ARRAY_COUNT(stream_entry), &open_stream_snapshot) ||
+        !dtintutils_function_body_after_snapshot(
+            &functions[SA_STREAM_FUNCTION_OPEN_STREAM], &open_stream_snapshot, &open_stream_body)) {
+        sa_set_error(g_stream_initialize_error, sizeof(g_stream_initialize_error),
+                     "open_stream has neither the verified entry nor a recognized chainable detour");
+        return TRUE;
+    }
+    if (!dtintutils_resource_analyze_stream_location_shape(
+            &queue_body,
+            &callback_body,
             g_engine.queue_request_size, &request_shape,
             g_stream_initialize_error, sizeof(g_stream_initialize_error)) ||
-        !sa_analyze_open_stream(
-            &g_image, &functions[SA_STREAM_FUNCTION_OPEN_STREAM], &shape,
+        !dtintutils_resource_analyze_open_stream(
+            &g_image, &open_stream_body, &shape,
             g_stream_initialize_error, sizeof(g_stream_initialize_error)) ||
-        !sa_analyze_path_join_call(
+        !dtintutils_resource_analyze_path_join_call(
             &g_image, &functions[SA_STREAM_FUNCTION_FILE_CLIENT_OPEN_INPUT], &path_join_target,
             g_stream_initialize_error, sizeof(g_stream_initialize_error))) {
+        return TRUE;
+    }
+
+    if (request_shape.flag_offset != 0x21 || request_shape.location_offset != 0x24 ||
+        request_shape.path_size != 0x20 || request_shape.range_offset != 0x44 || request_shape.location_size != 0x28 ||
+        shape.loader_offset != 0x68 || shape.loader_subobject_offset != 0x60 || shape.file_open_mode != 2 ||
+        shape.path_size != 0x100 || shape.range_offset != 0x100 || shape.handle_offset != 0x108 ||
+        !dtintutils_is_executable_address(&g_image, path_join_target)) {
+        sa_set_error(g_stream_initialize_error, sizeof(g_stream_initialize_error),
+                     "resource stream layout differs from the verified test build");
         return TRUE;
     }
 
@@ -169,17 +230,26 @@ static BOOL CALLBACK sa_initialize_stream_runtime(PINIT_ONCE once, PVOID paramet
         }
         return TRUE;
     }
+    if (!dtintutils_function_containing(&g_image, path_join_target, &path_join_function) ||
+        path_join_function.start != path_join_target ||
+        !dtintutils_hook_snapshot_entry(
+            path_join_function.start, path_join_function.size,
+            path_entry, SA_ARRAY_COUNT(path_entry), &path_join_snapshot)) {
+        sa_set_error(g_stream_initialize_error, sizeof(g_stream_initialize_error),
+                     "path_join has neither the verified entry nor a recognized chainable detour");
+        return TRUE;
+    }
     hooks[0].hook = &g_stream_path_join_hook_state;
     hooks[0].target = (void *)path_join_target;
     hooks[0].detour = (void *)sa_path_join_hook;
-    hooks[0].expected = NULL;
-    hooks[0].expected_size = 0;
+    hooks[0].expected = path_join_snapshot.expected;
+    hooks[0].expected_size = path_join_snapshot.expected_size;
     hooks[1].hook = &g_open_stream_hook_state;
     hooks[1].target = functions[SA_STREAM_FUNCTION_OPEN_STREAM].start;
     hooks[1].detour = (void *)sa_open_stream_hook;
-    hooks[1].expected = NULL;
-    hooks[1].expected_size = 0;
-    if (!dtintutils_hooks_install(
+    hooks[1].expected = open_stream_snapshot.expected;
+    hooks[1].expected_size = open_stream_snapshot.expected_size;
+    if (!dtintutils_hooks_install_chainable(
             hooks, SA_ARRAY_COUNT(hooks),
             g_stream_initialize_error, sizeof(g_stream_initialize_error))) {
         return TRUE;

@@ -1,5 +1,6 @@
 local crosshairs = {
 	"chevron",
+	"special_circle",
 	"small_circle",
 	"small_cross_no_spread",
 	"larger_dot",

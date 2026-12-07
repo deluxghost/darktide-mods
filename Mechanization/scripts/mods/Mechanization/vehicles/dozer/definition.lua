@@ -19,6 +19,8 @@ local Dozer = {
 		assert(Allowlists.vehicle_lens, "Missing vehicle lens material allowlist"),
 		-- Tank engine audio only.
 		assert(Allowlists.camera_goliath, "Missing tank engine audio allowlist"),
+		-- Factory arm movement & clamp audio.
+		assert(Allowlists.dozer_arm_audio, "Missing Dozer arm audio allowlist"),
 		"content/levels/ui/mission_intro/mission_intro",
 	},
 	derived = { recipe = "dozer", source = Settings.source_unit, unit = Settings.unit },

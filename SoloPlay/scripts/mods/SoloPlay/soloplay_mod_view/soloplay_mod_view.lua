@@ -1,13 +1,15 @@
 local mod = get_mod("SoloPlay")
 local Promise = require("scripts/foundation/utilities/promise")
 local Havoc = require("scripts/utilities/havoc")
+local CircumstanceTemplates = require("scripts/settings/circumstance/circumstance_templates")
 local UIWidget = require("scripts/managers/ui/ui_widget")
-local UIRenderer = require("scripts/managers/ui/ui_renderer")
+local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
+local Text = require("scripts/utilities/ui/text")
 local UISoundEvents = require("scripts/settings/ui/ui_sound_events")
-local ScriptWorld = require("scripts/foundation/utilities/script_world")
 local ViewElementInputLegend = require("scripts/ui/view_elements/view_element_input_legend/view_element_input_legend")
 local ViewElementGrid = require("scripts/ui/view_elements/view_element_grid/view_element_grid")
-local DropdownPassTemplates = require("scripts/ui/pass_templates/dropdown_pass_templates")
+local Dropdown = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/dropdown")
+local DifficultySelector = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/difficulty_selector")
 local SoloPlaySettings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
 local make_options = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/make_options")
 local definitions = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/soloplay_mod_view_definitions")
@@ -16,11 +18,13 @@ local view_settings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod
 
 SoloPlayModView = class("SoloPlayModView", "BaseView")
 
-SoloPlayModView.init = function (self, settings)
+SoloPlayModView.init = function (self, settings, context)
 	self._selected_setting = nil
-	self._close_selected_setting = false
+	self._page = nil
+	self._initial_page = context and context.page or nil
 
 	self._modifier_grid = nil
+	self._havoc_conditions_grid = nil
 	self._dropdown_widgets = {}
 	self._havoc_difficulty_slider_widget = nil
 	self._havoc_difficulty_badge_widget = nil
@@ -37,7 +41,14 @@ SoloPlayModView.init = function (self, settings)
 		self._current_modifier[modifier_name] = 0
 	end
 
-	SoloPlayModView.super.init(self, definitions, settings)
+	local instance_defs, tabs, registered, by_id = mod._custom_tabs.build_definitions(definitions, self)
+	self._tabs = tabs
+	self._custom_tabs = registered
+	self._custom_tabs_by_id = by_id
+	self._custom_tab_contexts = {}
+
+	SoloPlayModView.super.init(self, instance_defs, settings, context)
+	self._pass_draw = false
 end
 
 SoloPlayModView._build_dropdown_definition = function (self, id)
@@ -45,14 +56,20 @@ SoloPlayModView._build_dropdown_definition = function (self, id)
 	return {
 		id = id,
 		pivot = id,
-		display_name = "",
+		display_name = id == "exp_store" and mod:localize("exp_store") or "",
+		area_width = id == "exp_store" and 340 or nil,
 		widget_type = "dropdown",
+		multi = view_settings.multi[id],
 		on_activated = function (value, entry)
 			self._current[id] = value
 			mod:set(view_settings.dropdown_setting_keys[id], value)
 			for _, related_id in ipairs(related_ids) do
 				self:_recreate_dropdown(related_id)
 			end
+			if id == "havoc_circumstances" then
+				self:_refresh_havoc_conditions_preview()
+			end
+			self:_refresh_interaction()
 		end,
 		get_function = function (entry)
 			return self._current[id]
@@ -69,6 +86,7 @@ SoloPlayModView.on_enter = function (self)
 	self:_setup_input_legend()
 	self:_setup_normal_difficulty()
 	self:_setup_havoc_difficulty()
+	self:_setup_havoc_conditions_grid()
 
 	for _, id in ipairs(view_settings.dropdown_all_ids) do
 		self:_recreate_dropdown(id)
@@ -79,13 +97,13 @@ SoloPlayModView.on_enter = function (self)
 	end
 	self:_setup_modifier_grid()
 
-	self._widgets_by_name.havoc_modifier_lock.content.hotspot.pressed_callback = callback(self, "cb_on_havoc_modifier_lock")
-	self._widgets_by_name.normal_start.content.hotspot.pressed_callback = callback(self, "cb_on_normal_start")
+	self._widgets_by_name.havoc_modifier_lock.content.hotspot.pressed_callback =
+		callback(self, "cb_on_havoc_modifier_lock")
 	self._widgets_by_name.havoc_randomize.content.hotspot.pressed_callback = callback(self, "cb_on_havoc_randomize")
-	self._widgets_by_name.havoc_start.content.hotspot.pressed_callback = callback(self, "cb_on_havoc_start")
 
-	self._modifier_customizable = mod:get("havoc_modifiers_customizable") or false
+	self._modifier_customizable = mod:get("havoc_modifiers_customizable") == true
 	self:_update_modifiers_lock()
+	self:_setup_pages()
 end
 
 SoloPlayModView._recreate_dropdown = function (self, id)
@@ -93,65 +111,102 @@ SoloPlayModView._recreate_dropdown = function (self, id)
 	self._current[id] = self:_load_dropdown_selection(
 		view_settings.dropdown_setting_keys[id],
 		self._options[id],
-		view_settings.dropdown_setting_default[id]
+		view_settings.dropdown_setting_default[id],
+		view_settings.multi[id]
 	)
 	mod:set(view_settings.dropdown_setting_keys[id], self._current[id])
 	self._dropdown_widgets[id] = self:_setup_dropdown(self:_build_dropdown_definition(id))
+	if id == "havoc_circumstances" then
+		self:_refresh_havoc_conditions_preview()
+	end
 end
 
-SoloPlayModView._load_dropdown_selection = function (self, setting_name, lookup, default)
+SoloPlayModView._load_dropdown_selection = function (self, setting_name, lookup, default, multi)
 	local value = mod:get(setting_name)
-	if not value then
-		if type(default) == "number" then
-			value = lookup[default].value
-		else
-			value = default
+	if multi then
+		if setting_name == "havoc_circumstances" and value == nil then
+			value = {
+				SoloPlaySettings.order.havoc_circumstances[1],
+				SoloPlaySettings.order.havoc_circumstances[2],
+			}
+		end
+		local result, allowed, seen = {}, {}, {}
+		for _, opt in ipairs(lookup) do
+			allowed[opt.id] = true
+			if setting_name == "exp_store" and value == nil then
+				result[#result + 1] = opt.id
+			end
+		end
+		if type(value) == "table" then
+			for _, id in ipairs(value) do
+				if allowed[id] and not seen[id] then
+					result[#result + 1] = id
+					seen[id] = true
+				end
+			end
+		end
+		return result
+	end
+	if value == nil then
+		value = default
+	end
+	for _, opt in ipairs(lookup) do
+		if opt.id == value then
+			return value
 		end
 	end
-	local valid = false
-	for _, option in ipairs(lookup) do
-		if option.value == value then
-			valid = true
-			break
+	if default ~= nil and default ~= value then
+		for _, opt in ipairs(lookup) do
+			if opt.id == default then
+				return default
+			end
 		end
 	end
-	if valid then
-		return value
-	end
-	if #lookup >= 1 then
-		return lookup[1].value
-	end
-	return nil
+	return lookup[1] and lookup[1].id
 end
 
 SoloPlayModView._load_modifier_selection = function (self, modifier_name)
 	local key = "havoc_modifier_" .. modifier_name
-	local value = mod:get(key) or 0
+	local raw = mod:get(key)
 	local max = SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name]
-	if value > max then
+	local value = raw
+	if type(value) ~= "number" or value ~= value or value < 0 or value >= math.huge or value ~= math.floor(value) then
+		value = 0
+	elseif value > max then
 		value = max
 	end
-	mod:set(key, value)
+	if value ~= raw then
+		mod:set(key, value)
+	end
 	return value
 end
 
 SoloPlayModView._setup_normal_difficulty = function (self)
-	self._widgets_by_name.normal_difficulty.content.min_danger = 1
-	self._widgets_by_name.normal_difficulty.content.max_danger = 5
-	self._widgets_by_name.normal_difficulty.content.danger = mod:get("choose_difficulty") or 3
-	self._widgets_by_name.normal_difficulty.content.on_changed_callback = callback(self, "cb_on_normal_difficulty_changed")
-	mod:set("choose_difficulty", self._widgets_by_name.normal_difficulty.content.danger)
+	DifficultySelector.setup(self, mod)
 end
 
 SoloPlayModView._setup_havoc_difficulty = function (self)
 	local previous_havoc_diffculty = mod:get("havoc_difficulty")
-	self._current_havoc_difficulty = previous_havoc_diffculty or 16
-	mod:set("havoc_difficulty", self._current_havoc_difficulty)
-	if not previous_havoc_diffculty then
-		self:_apply_modifiers(Havoc.parse_data(Havoc.generate_havoc_data(self._current_havoc_difficulty)).modifiers)
+	local valid = type(previous_havoc_diffculty) == "number"
+		and previous_havoc_diffculty == previous_havoc_diffculty
+		and previous_havoc_diffculty >= 1
+		and previous_havoc_diffculty < math.huge
+		and previous_havoc_diffculty == math.floor(previous_havoc_diffculty)
+	self._current_havoc_difficulty = valid and previous_havoc_diffculty or 16
+	if not valid then
+		mod:set("havoc_difficulty", self._current_havoc_difficulty)
+	end
+	if previous_havoc_diffculty == nil then
+		local clamped = math.min(self._current_havoc_difficulty, view_settings.havoc_max_level)
+		self:_apply_modifiers(Havoc.parse_data(Havoc.generate_havoc_data(clamped)).modifiers)
 	end
 
-	local widget_definition = UIWidget.create_definition(blueprints.havoc_difficulty_slider.pass_template, "havoc_difficulty", nil, view_settings.difficulty_slider_size)
+	local widget_definition = UIWidget.create_definition(
+		blueprints.havoc_difficulty_slider.pass_template,
+		"havoc_difficulty",
+		nil,
+		view_settings.difficulty_slider_size
+	)
 	local widget = self:_create_widget("havoc_difficulty_slider", widget_definition)
 	local entry = {
 		widget_type = "value_slider",
@@ -183,23 +238,62 @@ SoloPlayModView._setup_havoc_difficulty = function (self)
 			return self._current_havoc_difficulty
 		end,
 	}
-	blueprints.havoc_difficulty_slider.init(self, widget, entry, "cb_on_slider_pressed")
+	blueprints.havoc_difficulty_slider.init(self, widget, entry)
 	self._havoc_difficulty_slider_widget = widget
-	self:_setup_havoc_badge()
+	self:_setup_havoc_badge(self._current_havoc_difficulty)
+end
+
+SoloPlayModView._destroy_overlay_havoc_badge = function (self)
+	if self._overlay_havoc_badge_widget then
+		local renderer = self._modifier_grid and self._modifier_grid._ui_grid_renderer
+		if renderer then
+			UIWidget.destroy(renderer, self._overlay_havoc_badge_widget)
+		end
+		self._overlay_havoc_badge_widget = nil
+	end
+end
+
+SoloPlayModView._ensure_overlay_havoc_badge = function (self)
+	if not self._overlay_havoc_badge_widget and self._badge_rank then
+		local widget_definition = UIWidget.create_definition(
+			blueprints.havoc_badge.pass_template_function(self._badge_rank),
+			"havoc_difficulty_badge",
+			nil,
+			view_settings.havoc_badge_size
+		)
+		self._overlay_havoc_badge_widget = UIWidget.init("havoc_difficulty_badge_overlay", widget_definition)
+	end
+	return self._overlay_havoc_badge_widget
 end
 
 SoloPlayModView._setup_havoc_badge = function (self, rank)
-	local widget_definition = UIWidget.create_definition(blueprints.havoc_badge.pass_template_function(rank), "havoc_difficulty_badge", nil, view_settings.havoc_badge_size)
+	if self._badge_rank == rank then
+		return
+	end
+	self._badge_rank = rank
+	if self._havoc_difficulty_badge_widget and self._ui_renderer then
+		UIWidget.destroy(self._ui_renderer, self._havoc_difficulty_badge_widget)
+		self._havoc_difficulty_badge_widget = nil
+	end
+	self:_destroy_overlay_havoc_badge()
+	local widget_definition = UIWidget.create_definition(
+		blueprints.havoc_badge.pass_template_function(rank),
+		"havoc_difficulty_badge",
+		nil,
+		view_settings.havoc_badge_size
+	)
 	local widget = self:_create_widget("havoc_difficulty_badge", widget_definition)
 	self._havoc_difficulty_badge_widget = widget
 end
 
 SoloPlayModView._setup_dropdown = function (self, entry)
-	local size = view_settings.dropdown_size
+	local node = definitions.scenegraph_definition[entry.id]
+	local size = node.size
 	local options = entry.options or entry.options_function and entry.options_function()
 	local num_options = #options
-	local num_visible_options = math.min(num_options, view_settings.dropdown_max_visible_options)
-	local pass_templates = DropdownPassTemplates.settings_dropdown(size[1], size[2], view_settings.dropdown_setting_width, num_visible_options, true)
+	local num_visible_options = math.min(num_options, entry.multi and 5 or view_settings.dropdown_max_visible_options)
+	local area_width = entry.area_width or size[1]
+	local pass_templates = Dropdown.passes(size[1], size[2], math.max(1, num_visible_options), entry.multi, area_width)
 
 	local widget_definition = UIWidget.create_definition(pass_templates, entry.pivot, nil, size)
 	local widget = self:_create_widget(entry.id, widget_definition)
@@ -207,17 +301,18 @@ SoloPlayModView._setup_dropdown = function (self, entry)
 
 	content.text = entry.display_name
 	content.entry = entry
+	content.size = table.clone(size)
+	content.area_width = area_width
+	content.grow_downwards = node.position[2] + size[2] * (num_visible_options + 1) <= 1060
 	content.num_visible_options = num_visible_options
 
-	local optional_num_decimals = entry.optional_num_decimals
-	local number_format = string.format("%%.%sf", optional_num_decimals or view_settings.dropdown_default_num_decimals)
 	local options_by_id = {}
 
 	for index, option in pairs(options) do
 		options_by_id[option.id] = option
+		option.index = index
 	end
 
-	content.number_format = number_format
 	content.options_by_id = options_by_id
 	content.options = options
 	content.hotspot.pressed_callback = callback(self, "cb_on_dropdown_pressed", widget, entry)
@@ -225,6 +320,7 @@ SoloPlayModView._setup_dropdown = function (self, entry)
 	content.area_length = size[2] * num_visible_options
 	local scroll_length = math.max(size[2] * num_options - content.area_length, 0)
 	content.scroll_length = scroll_length
+	content.thumb_disabled = scroll_length <= 0
 
 	local spacing = 0
 	local scroll_amount = scroll_length > 0 and (size[2] + spacing) / scroll_length or 0
@@ -234,7 +330,8 @@ SoloPlayModView._setup_dropdown = function (self, entry)
 end
 
 SoloPlayModView._setup_modifier_grid = function (self)
-	self._modifier_grid = self:_add_element(ViewElementGrid, "modifier_grid", 80, view_settings.grid_settings, "havoc_modifiers_grid")
+	self._modifier_grid =
+		self:_add_element(ViewElementGrid, "modifier_grid", 80, view_settings.grid_settings, "havoc_modifiers_grid")
 	self._modifier_grid:set_visibility(true)
 	self._modifier_grid:present_grid_layout({}, {})
 	local layout = {}
@@ -249,7 +346,8 @@ SoloPlayModView._setup_modifier_grid = function (self)
 			max_value = SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name] or 5,
 			default_value = 1,
 			explode_function = function (normalized_value)
-				local step_size, min_value, max_value = 1, 0, SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name] or 5
+				local step_size, min_value, max_value =
+					1, 0, SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name] or 5
 				local value_range = max_value - min_value
 				local exploded_value = min_value + normalized_value * value_range
 				exploded_value = math.round(exploded_value / step_size) * step_size
@@ -269,7 +367,7 @@ SoloPlayModView._setup_modifier_grid = function (self)
 	end
 
 	local spacing_entry = {
-		widget_type = "spacing_vertical"
+		widget_type = "spacing_vertical",
 	}
 
 	table.insert(layout, 1, spacing_entry)
@@ -280,12 +378,13 @@ SoloPlayModView._setup_modifier_grid = function (self)
 end
 
 SoloPlayModView._setup_input_legend = function (self)
-	self._input_legend_element = self:_add_element(ViewElementInputLegend, "input_legend", 100)
+	self._input_legend_element = self:_add_element(ViewElementInputLegend, "input_legend", 130)
 	local legend_inputs = self._definitions.legend_inputs
 
 	for i = 1, #legend_inputs do
 		local legend_input = legend_inputs[i]
-		local on_pressed_callback = legend_input.on_pressed_callback and callback(self, legend_input.on_pressed_callback)
+		local on_pressed_callback = legend_input.on_pressed_callback
+			and callback(self, legend_input.on_pressed_callback)
 
 		self._input_legend_element:add_entry(
 			legend_input.display_name,
@@ -297,91 +396,40 @@ SoloPlayModView._setup_input_legend = function (self)
 	end
 end
 
+SoloPlayModView.ui_renderer = function (self)
+	return self._ui_renderer
+end
+
 SoloPlayModView._get_modifier_display_name = function (self, name, level)
 	local level_loc = SoloPlaySettings.loc.havoc_modifiers[name] or {}
 	return level_loc[level] or "n/a"
 end
 
 SoloPlayModView._set_exclusive_focus_on_setting = function (self, widget_name)
-	local widgets = {}
-	for name in pairs(self._dropdown_widgets) do
-		widgets[#widgets+1] = self._dropdown_widgets[name]
+	local selected = self._dropdown_widgets[widget_name]
+	self._selected_setting = selected
+	for _, widget in pairs(self._dropdown_widgets) do
+		local focused = widget == selected
+		widget.content.exclusive_focus = focused
+		widget.content.hotspot.is_selected = focused
+		widget.offset[3] = focused and 100 or 0
 	end
-
-	local selected_widget = nil
-	for _, widget in ipairs(widgets) do
-		local selected = widget.name == widget_name
-		local content = widget.content
-		content.exclusive_focus = selected
-		local hotspot = content.hotspot or content.button_hotspot
-
-		if hotspot then
-			hotspot.is_selected = selected
-			if selected then
-				selected_widget = widget
-			end
-		end
-	end
-	self._selected_setting = selected_widget
-
-	for _, widget in ipairs(widgets) do
-		if widget.content.hotspot then
-			if selected_widget then
-				widget.content.hotspot.disabled = widget ~= selected_widget
-			else
-				widget.content.hotspot.disabled = false
-			end
-		end
-	end
-
-	local normal_difficulty = self._widgets_by_name.normal_difficulty
-	local havoc_difficulty = self._havoc_difficulty_slider_widget
-	local normal_difficulty_hotspot_names = {
-		"hotspot_left", "hotspot_right",
-		"hotspot_1", "hotspot_2", "hotspot_3", "hotspot_4", "hotspot_5",
-	}
-
-	if selected_widget then
-		self._modifier_grid:disable_input(true)
-
-		for _, name in ipairs(normal_difficulty_hotspot_names) do
-			normal_difficulty.content[name].disabled = true
-		end
-		normal_difficulty.content.disabled = true
-
-		if havoc_difficulty.content.hotspot then
-			havoc_difficulty.content.hotspot.disabled = true
-		end
-
-		self._widgets_by_name.havoc_modifier_lock.content.hotspot.disabled = true
-		self._widgets_by_name.havoc_randomize.content.hotspot.disabled = true
-		self._widgets_by_name.normal_start.focus_disabled = true
-		self._widgets_by_name.havoc_start.focus_disabled = true
-
-	else
-		self._modifier_grid:disable_input(false)
-
-		for _, name in ipairs(normal_difficulty_hotspot_names) do
-			normal_difficulty.content[name].disabled = false
-		end
-		normal_difficulty.content.disabled = false
-		normal_difficulty.content.enable_time = Managers.time:time("main")
-
-		if havoc_difficulty.content.hotspot then
-			havoc_difficulty.content.hotspot.disabled = false
-		end
-
-		self._widgets_by_name.havoc_modifier_lock.content.hotspot.disabled = false
-		self._widgets_by_name.havoc_randomize.content.hotspot.disabled = false
-		self._widgets_by_name.normal_start.focus_disabled = false
-		self._widgets_by_name.havoc_start.focus_disabled = false
-	end
+	self:_refresh_interaction()
 end
 
 SoloPlayModView._update_modifiers_lock = function (self)
+	local disabled = not self._modifier_customizable
 	for _, widget in ipairs(self._modifier_grid._grid_widgets) do
-		if widget.content.hotspot then
-			widget.content.hotspot.disabled = not self._modifier_customizable
+		local c = widget.content
+		c.disabled = disabled
+		if c.hotspot then
+			c.hotspot.disabled = disabled
+		end
+		if c.track_hotspot then
+			c.track_hotspot.disabled = disabled
+		end
+		if c.entry then
+			c.entry.disabled = disabled
 		end
 	end
 
@@ -389,12 +437,81 @@ SoloPlayModView._update_modifiers_lock = function (self)
 	if self._modifier_customizable then
 		button_icon = " "
 	end
-	self._widgets_by_name.havoc_modifier_lock.content.original_text = mod:localize("button_modifier_customizable") .. button_icon
+	self._widgets_by_name.havoc_modifier_lock.content.original_text = mod:localize("button_modifier_customizable")
+		.. button_icon
+end
+
+SoloPlayModView._setup_havoc_conditions_grid = function (self)
+	self._havoc_conditions_grid = self:_add_element(
+		ViewElementGrid,
+		"havoc_conditions_grid",
+		20,
+		view_settings.havoc_conditions_grid_settings,
+		"havoc_conditions_grid"
+	)
+	self._havoc_conditions_grid:set_visibility(false)
+	self._havoc_conditions_grid:present_grid_layout({}, {})
+end
+
+SoloPlayModView._refresh_havoc_conditions_preview = function (self)
+	local selected = self._current.havoc_circumstances or {}
+	local count = #selected
+	local preview = self._widgets_by_name.havoc_conditions_preview
+	local header = self._widgets_by_name.havoc_conditions_preview_header
+	if preview then
+		preview.content.is_empty = count == 0
+	end
+	if header then
+		header.content.count_text = count > 0 and tostring(count) or ""
+	end
+	if not self._havoc_conditions_grid then
+		return
+	end
+
+	local layout = {}
+	if count > 0 then
+		local item_w, item_h = view_settings.havoc_condition_item_size[1], view_settings.havoc_condition_item_size[2]
+		local text_w = item_w - 56
+		local name_style = table.merge_recursive(table.clone(UIFontSettings.body), {
+			font_type = "proxima_nova_bold",
+			font_size = 18,
+		})
+		local single_line_h = math.ceil(18 * 1.5)
+		local spacing_entry = { widget_type = "condition_spacing" }
+
+		layout[#layout + 1] = spacing_entry
+		for i = 1, count do
+			local id = selected[i]
+			local template = CircumstanceTemplates[id]
+			local ui = template and template.ui
+			local icon = ui and ui.icon or "content/ui/materials/icons/generic/danger"
+			local full_name = SoloPlaySettings.loc.havoc_circumstances[id]
+				or SoloPlaySettings.loc.circumstances[id]
+				or id
+			local description = SoloPlaySettings.description.havoc_circumstances[id]
+				or SoloPlaySettings.description.circumstances[id]
+			local display_name = self._ui_renderer
+					and Text.crop_to_size(self._ui_renderer, full_name, name_style, { text_w, single_line_h }, true)
+				or full_name
+
+			layout[#layout + 1] = {
+				widget_type = "havoc_condition_item",
+				condition_id = id,
+				icon = icon,
+				full_name = full_name,
+				display_name = display_name,
+				description = description,
+			}
+		end
+		layout[#layout + 1] = spacing_entry
+	end
+	self._havoc_conditions_grid:present_grid_layout(layout, blueprints)
 end
 
 SoloPlayModView._refresh_modifiers = function (self)
 	if not self._modifier_customizable then
-		self:_apply_modifiers(Havoc.parse_data(Havoc.generate_havoc_data(self._current_havoc_difficulty)).modifiers)
+		local clamped = math.min(self._current_havoc_difficulty, view_settings.havoc_max_level)
+		self:_apply_modifiers(Havoc.parse_data(Havoc.generate_havoc_data(clamped)).modifiers)
 	end
 end
 
@@ -414,7 +531,6 @@ end
 SoloPlayModView._regen_havoc = function (self)
 	local havoc = mod.gen_havoc_data(self._current_havoc_difficulty)
 	for _, setting in ipairs(view_settings.regen_havoc_settings) do
-		self._current[setting.id] = havoc[setting.data]
 		mod:set(view_settings.dropdown_setting_keys[setting.id], havoc[setting.data])
 		self:_recreate_dropdown(setting.id)
 	end
@@ -422,12 +538,12 @@ SoloPlayModView._regen_havoc = function (self)
 	self:_apply_modifiers(havoc.modifiers)
 end
 
-SoloPlayModView.cb_on_normal_difficulty_changed = function (self)
-	mod:set("choose_difficulty", self._widgets_by_name.normal_difficulty.content.danger)
-end
-
 SoloPlayModView.cb_on_dropdown_pressed = function (self, widget, entry)
 	local pressed_function = entry.pressed_function
+	if self._selected_setting == widget then
+		self:_set_exclusive_focus_on_setting(nil)
+		return
+	end
 	self:_set_exclusive_focus_on_setting(entry.id)
 	if pressed_function then
 		pressed_function(self, widget, entry)
@@ -462,110 +578,17 @@ SoloPlayModView._start_game = function (self, mode)
 	end)
 end
 
-SoloPlayModView.cb_on_normal_start = function (self, widget, entry)
-	self:_start_game("normal")
-end
-
 SoloPlayModView.cb_on_havoc_randomize = function (self, widget, entry)
 	self:_regen_havoc()
 end
 
-SoloPlayModView.cb_on_havoc_start = function (self, widget, entry)
-	self:_start_game("havoc")
-end
-
-SoloPlayModView._on_back_pressed = function (self)
-	Managers.ui:close_view(self.view_name)
-end
-
-SoloPlayModView._handle_input = function (self, input_service, dt, t)
-	if self._selected_setting then
-		local content = self._selected_setting.content
-		local scrollbar_hotspot = content.scrollbar_hotspot
-		local scrollbar_active = content.drag_active or (scrollbar_hotspot and scrollbar_hotspot.is_hover)
-		local close_pressed = (input_service:get("left_pressed") and not scrollbar_active) or input_service:get("confirm_pressed") or input_service:get("back")
-		local close_selected_setting = false
-		if close_pressed then
-			close_selected_setting = true
-		end
-		self._close_selected_setting = close_selected_setting
-	end
-end
-
-SoloPlayModView.ui_renderer = function (self)
-	return self._ui_renderer
-end
-
-SoloPlayModView._destroy_renderer = function (self)
-	if self._offscreen_renderer then
-		self._offscreen_renderer = nil
-	end
-
-	local world_data = self._offscreen_world
-	if world_data then
-		Managers.ui:destroy_renderer(world_data.renderer_name)
-		ScriptWorld.destroy_viewport(world_data.world, world_data.viewport_name)
-		Managers.ui:destroy_world(world_data.world)
-
-		world_data = nil
-	end
-end
-
-SoloPlayModView.update = function (self, dt, t, input_service)
-	for _, widget in pairs(self._dropdown_widgets) do
-		if widget then
-			blueprints.settings_dropdown.update(self, widget, input_service, dt, t)
-		end
-	end
-	if self._havoc_difficulty_slider_widget then
-		blueprints.havoc_difficulty_slider.update(self, self._havoc_difficulty_slider_widget, input_service, dt, t)
-	end
-
-	if self._selected_setting and self._close_selected_setting then
-		self:_set_exclusive_focus_on_setting(nil)
-		self._close_selected_setting = nil
-	end
-
-	local solo_unavailable = not mod.can_start_game()
-	local normal_start = self._widgets_by_name.normal_start
-	if normal_start then
-		normal_start.content.hotspot.disabled = solo_unavailable or normal_start.focus_disabled or false
-	end
-	local havoc_start = self._widgets_by_name.havoc_start
-	if havoc_start then
-		havoc_start.content.hotspot.disabled = solo_unavailable or havoc_start.focus_disabled or false
-	end
-
-	self:_handle_input(input_service, dt, t)
-	return SoloPlayModView.super.update(self, dt, t, input_service)
-end
-
-SoloPlayModView.draw = function (self, dt, t, input_service, layer)
-	SoloPlayModView.super.draw(self, dt, t, input_service, layer)
-
-	local ui_renderer = self._modifier_grid._ui_grid_renderer
-	UIRenderer.begin_pass(ui_renderer, self._ui_scenegraph, input_service, dt, self._render_settings)
-	for _, widget in pairs(self._dropdown_widgets) do
-		if widget then
-			UIWidget.draw(widget, ui_renderer)
-		end
-	end
-	UIRenderer.end_pass(ui_renderer)
-end
-
-SoloPlayModView._draw_widgets = function (self, dt, t, input_service, ui_renderer, render_settings)
-	if self._havoc_difficulty_slider_widget then
-		UIWidget.draw(self._havoc_difficulty_slider_widget, ui_renderer)
-	end
-	if self._havoc_difficulty_badge_widget then
-		UIWidget.draw(self._havoc_difficulty_badge_widget, ui_renderer)
-	end
-	SoloPlayModView.super._draw_widgets(self, dt, t, input_service, ui_renderer, render_settings)
-end
-
-SoloPlayModView.on_exit = function (self)
-	SoloPlayModView.super.on_exit(self)
-	self:_destroy_renderer()
-end
+mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/pages")(
+	SoloPlayModView,
+	definitions,
+	view_settings,
+	blueprints,
+	Dropdown,
+	DifficultySelector
+)
 
 return SoloPlayModView

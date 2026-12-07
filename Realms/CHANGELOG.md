@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.0
+
+- Fixed for Patch 1.14
+- Minor UI changes
+
 ## 1.5.0
 
 - Added a public Realm browser

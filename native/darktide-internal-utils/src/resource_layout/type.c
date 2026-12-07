@@ -1,6 +1,6 @@
 #include "internal.h"
 
-static int sa_find_direct_call(
+static int dtintutils_res_find_direct_call(
     const uint8_t *start,
     const uint8_t *limit,
     DtIntUtilsInstruction *call,
@@ -8,7 +8,7 @@ static int sa_find_direct_call(
 ) {
     const uint8_t *cursor = start;
 
-    while (sa_next_instruction(&cursor, limit, call)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, call)) {
         if (call->mnemonic != DTINTUTILS_MNEMONIC_CALL) {
             continue;
         }
@@ -23,21 +23,21 @@ static int sa_find_direct_call(
     return 0;
 }
 
-static int sa_derive_type_layout(
-    const SaImage *image,
-    const SaFunction *function,
+static int dtintutils_res_derive_type_layout(
+    const DtIntUtilsModule *module,
+    const DtIntUtilsFunction *function,
     const uint8_t *candidate_helper,
-    SaTypeLayout *layout
+    DtIntUtilsResourceTypeLayout *layout
 ) {
-    int manager_registers[SA_X64_REGISTER_COUNT];
-    size_t manager_count = sa_collect_entry_registers(
-        function, SA_REGISTER_RCX, manager_registers, SA_ARRAY_COUNT(manager_registers));
+    int manager_registers[DTINTUTILS_RES_X64_REG_COUNT];
+    size_t manager_count = dtintutils_res_collect_entry_registers(
+        function, DTINTUTILS_RES_REG_RCX, manager_registers, DTINTUTILS_ARRAY_COUNT(manager_registers));
     const uint8_t *function_limit = function->start + function->size;
-    SaTypeLayout matched = {0};
+    DtIntUtilsResourceTypeLayout matched = {0};
     size_t match_count = 0;
     size_t manager_index;
 
-    if (manager_count == 0 || manager_count > SA_ARRAY_COUNT(manager_registers)) {
+    if (manager_count == 0 || manager_count > DTINTUTILS_ARRAY_COUNT(manager_registers)) {
         return 0;
     }
 
@@ -46,8 +46,8 @@ static int sa_derive_type_layout(
         const uint8_t *cursor = function->start;
         DtIntUtilsInstruction instruction;
 
-        while (sa_next_instruction(&cursor, function_limit, &instruction)) {
-            SaMemoryOperand type_operand;
+        while (dtintutils_res_next_instruction(&cursor, function_limit, &instruction)) {
+            DtIntUtilsResMemoryOperand type_operand;
             int destination;
             DtIntUtilsInstruction lookup_call;
             const uint8_t *lookup_target;
@@ -60,26 +60,26 @@ static int sa_derive_type_layout(
             uint32_t record_size = 0;
             int32_t data_displacement = -1;
 
-            if (!sa_parse_reg_memory_instruction(
+            if (!dtintutils_res_parse_reg_memory_instruction(
                     &instruction, DTINTUTILS_MNEMONIC_LEA, 1,
                     &destination, &type_operand) ||
-                destination != SA_REGISTER_RCX ||
+                destination != DTINTUTILS_RES_REG_RCX ||
                 type_operand.base_register != manager_register ||
                 type_operand.displacement < 0 ||
-                !sa_find_direct_call(cursor, function_limit, &lookup_call, &lookup_target) ||
+                !dtintutils_res_find_direct_call(cursor, function_limit, &lookup_call, &lookup_target) ||
                 lookup_target != candidate_helper ||
-                !dtintutils_is_executable_address(image, lookup_target)) {
+                !dtintutils_is_executable_address(module, lookup_target)) {
                 continue;
             }
 
             flow_cursor = lookup_call.address + lookup_call.length;
-            flow_limit = sa_before_next_call(flow_cursor, function_limit);
-            while (sa_next_instruction(&flow_cursor, flow_limit, &flow)) {
-                SaMemoryOperand operand;
+            flow_limit = dtintutils_res_before_next_call(flow_cursor, function_limit);
+            while (dtintutils_res_next_instruction(&flow_cursor, flow_limit, &flow)) {
+                DtIntUtilsResMemoryOperand operand;
                 int register_value;
 
                 if (count_register < 0 &&
-                    sa_parse_reg_memory_instruction(
+                    dtintutils_res_parse_reg_memory_instruction(
                         &flow, DTINTUTILS_MNEMONIC_MOV, 0, &register_value, &operand) &&
                     operand.base_register == manager_register && operand.displacement >= 0) {
                     count_register = register_value;
@@ -99,7 +99,7 @@ static int sa_derive_type_layout(
                     continue;
                 }
                 if (product_register >= 0 &&
-                    sa_parse_reg_memory_instruction(
+                    dtintutils_res_parse_reg_memory_instruction(
                         &flow, DTINTUTILS_MNEMONIC_ADD, 1, &register_value, &operand) &&
                     register_value == product_register &&
                     operand.base_register == manager_register && operand.displacement >= 0) {
@@ -126,35 +126,35 @@ static int sa_derive_type_layout(
     return 1;
 }
 
-typedef struct {
-    const SaFunction *function;
-    SaTypeLayout layout;
-} SaTypeLayoutContext;
+typedef struct DtIntUtilsResTypeLayoutContext {
+    const DtIntUtilsFunction *function;
+    DtIntUtilsResourceTypeLayout layout;
+} DtIntUtilsResTypeLayoutContext;
 
-static int sa_validate_type_layout(
-    const SaImage *image,
+static int dtintutils_res_validate_type_layout(
+    const DtIntUtilsModule *module,
     const uint8_t *candidate,
     void *context
 ) {
-    SaTypeLayoutContext *type_context = (SaTypeLayoutContext *)context;
+    DtIntUtilsResTypeLayoutContext *type_context = (DtIntUtilsResTypeLayoutContext *)context;
 
-    return sa_derive_type_layout(
-        image, type_context->function, candidate, &type_context->layout);
+    return dtintutils_res_derive_type_layout(
+        module, type_context->function, candidate, &type_context->layout);
 }
 
-int sa_analyze_type_layout(
-    const SaImage *image,
-    const SaFunction *function,
-    SaTypeLayout *layout,
+int dtintutils_resource_analyze_type_layout(
+    const DtIntUtilsModule *module,
+    const DtIntUtilsFunction *function,
+    DtIntUtilsResourceTypeLayout *layout,
     const uint8_t **lookup_helper,
     char *error,
     size_t error_size
 ) {
-    SaTypeLayoutContext context;
+    DtIntUtilsResTypeLayoutContext context;
     const uint8_t *helper;
 
-    if (image == NULL || function == NULL || layout == NULL || lookup_helper == NULL) {
-        sa_set_error(error, error_size, "type-layout locator received a null argument");
+    if (module == NULL || function == NULL || layout == NULL || lookup_helper == NULL) {
+        dtintutils_set_error(error, error_size, "type-layout locator received a null argument");
         return 0;
     }
     const DtIntUtilsLocatorStep steps[] = {
@@ -164,12 +164,12 @@ int sa_analyze_type_layout(
     const DtIntUtilsLocator locator = {
         "ResourceManager type lookup",
         steps,
-        SA_ARRAY_COUNT(steps),
+        DTINTUTILS_ARRAY_COUNT(steps),
     };
     context.function = function;
 
     if (!dtintutils_locate_unique_address_with_validator(
-            image, &locator, sa_validate_type_layout, &context,
+            module, &locator, dtintutils_res_validate_type_layout, &context,
             &helper, error, error_size)) {
         return 0;
     }

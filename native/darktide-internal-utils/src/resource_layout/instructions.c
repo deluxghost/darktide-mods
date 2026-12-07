@@ -1,6 +1,43 @@
 #include "internal.h"
 
-static int sa_parse_rip_relative(
+#include <string.h>
+
+uint64_t dtintutils_stingray_hash64(const void *data, size_t size) {
+    const uint64_t multiplier = UINT64_C(0xc6a4a7935bd1e995);
+    const int shift = 47;
+    const uint8_t *bytes = (const uint8_t *)data;
+    uint64_t hash = (uint64_t)size * multiplier;
+
+    while (size >= 8) {
+        uint64_t value;
+        memcpy(&value, bytes, sizeof(value));
+        value *= multiplier;
+        value ^= value >> shift;
+        value *= multiplier;
+        hash ^= value;
+        hash *= multiplier;
+        bytes += 8;
+        size -= 8;
+    }
+
+    switch (size) {
+        case 7: hash ^= (uint64_t)bytes[6] << 48; /* fall through */
+        case 6: hash ^= (uint64_t)bytes[5] << 40; /* fall through */
+        case 5: hash ^= (uint64_t)bytes[4] << 32; /* fall through */
+        case 4: hash ^= (uint64_t)bytes[3] << 24; /* fall through */
+        case 3: hash ^= (uint64_t)bytes[2] << 16; /* fall through */
+        case 2: hash ^= (uint64_t)bytes[1] << 8; /* fall through */
+        case 1: hash ^= (uint64_t)bytes[0]; hash *= multiplier;
+        default: break;
+    }
+
+    hash ^= hash >> shift;
+    hash *= multiplier;
+    hash ^= hash >> shift;
+    return hash;
+}
+
+static int dtintutils_res_parse_rip_relative(
     const DtIntUtilsInstruction *instruction,
     DtIntUtilsMnemonic mnemonic,
     int store,
@@ -35,19 +72,19 @@ static int sa_parse_rip_relative(
     return 1;
 }
 
-static int sa_parse_reg_memory_instruction(
+static int dtintutils_res_parse_reg_memory_instruction(
     const DtIntUtilsInstruction *instruction,
     DtIntUtilsMnemonic mnemonic,
     int require_wide,
     int *destination_register,
-    SaMemoryOperand *operand
+    DtIntUtilsResMemoryOperand *operand
 ) {
     if (instruction == NULL || destination_register == NULL || operand == NULL ||
         instruction->mnemonic != mnemonic || instruction->operand_count != 2 ||
         instruction->operands[0].type != DTINTUTILS_OPERAND_REGISTER ||
         instruction->operands[1].type != DTINTUTILS_OPERAND_MEMORY ||
         instruction->operands[1].memory_base < 0 ||
-        instruction->operands[1].memory_base >= SA_X64_REGISTER_COUNT ||
+        instruction->operands[1].memory_base >= DTINTUTILS_RES_X64_REG_COUNT ||
         instruction->operands[1].memory_index != DTINTUTILS_REGISTER_NONE ||
         instruction->operands[1].displacement < INT32_MIN ||
         instruction->operands[1].displacement > INT32_MAX ||
@@ -61,7 +98,7 @@ static int sa_parse_reg_memory_instruction(
     return 1;
 }
 
-static int sa_next_instruction(
+static int dtintutils_res_next_instruction(
     const uint8_t **cursor,
     const uint8_t *limit,
     DtIntUtilsInstruction *instruction
@@ -76,12 +113,12 @@ static int sa_next_instruction(
     return 0;
 }
 
-static const uint8_t *sa_after_last_call(const uint8_t *start, const uint8_t *limit) {
+static const uint8_t *dtintutils_res_after_last_call(const uint8_t *start, const uint8_t *limit) {
     const uint8_t *boundary = start;
     const uint8_t *cursor = start;
     DtIntUtilsInstruction instruction;
 
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_CALL) {
             boundary = cursor;
         }
@@ -89,11 +126,11 @@ static const uint8_t *sa_after_last_call(const uint8_t *start, const uint8_t *li
     return boundary;
 }
 
-static const uint8_t *sa_before_next_call(const uint8_t *start, const uint8_t *limit) {
+static const uint8_t *dtintutils_res_before_next_call(const uint8_t *start, const uint8_t *limit) {
     const uint8_t *cursor = start;
     DtIntUtilsInstruction instruction;
 
-    while (sa_next_instruction(&cursor, limit, &instruction)) {
+    while (dtintutils_res_next_instruction(&cursor, limit, &instruction)) {
         if (instruction.mnemonic == DTINTUTILS_MNEMONIC_CALL) {
             return instruction.address;
         }
@@ -101,8 +138,8 @@ static const uint8_t *sa_before_next_call(const uint8_t *start, const uint8_t *l
     return limit;
 }
 
-static size_t sa_collect_entry_registers(
-    const SaFunction *function,
+static size_t dtintutils_res_collect_entry_registers(
+    const DtIntUtilsFunction *function,
     int source_register,
     int *registers,
     size_t capacity
@@ -121,7 +158,7 @@ static size_t sa_collect_entry_registers(
     return copy_count + 1;
 }
 
-static int sa_register_in_set(int value, const int *registers, size_t register_count) {
+static int dtintutils_res_register_in_set(int value, const int *registers, size_t register_count) {
     size_t index;
 
     for (index = 0; index < register_count; ++index) {

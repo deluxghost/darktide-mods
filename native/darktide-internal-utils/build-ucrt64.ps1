@@ -34,6 +34,7 @@ $Sources = @(
     [pscustomobject]@{ Path = "src\locator_common.c"; Object = "locator_common.o"; ThirdParty = $false }
     [pscustomobject]@{ Path = "src\locator_sources.c"; Object = "locator_sources.o"; ThirdParty = $false }
     [pscustomobject]@{ Path = "src\memory.c"; Object = "memory.o"; ThirdParty = $false }
+    [pscustomobject]@{ Path = "src\resource_layout.c"; Object = "resource_layout.o"; ThirdParty = $false }
     [pscustomobject]@{ Path = "src\scan.c"; Object = "scan.o"; ThirdParty = $false }
     [pscustomobject]@{ Path = "third_party\minhook\src\buffer.c"; Object = "minhook_buffer.o"; ThirdParty = $true }
     [pscustomobject]@{ Path = "third_party\minhook\src\hook.c"; Object = "minhook_hook.o"; ThirdParty = $true }

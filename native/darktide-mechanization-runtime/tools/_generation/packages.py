@@ -109,23 +109,35 @@ def run_limn_extract(
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
 
 
-def raw_payload(data: bytes, key: tuple[str, str]) -> bytes:
+def raw_payload(data: bytes, key: tuple[str, str], bundles: Path) -> bytes:
     expected = struct.pack("<QQ", stingray_hash64(key[0]), int(key[1], 16))
     if data[:16] != expected:
         raise ValueError("raw limn envelope does not match resource identity")
     (variants,) = struct.unpack_from("<I", data, 16)
     if variants != 1:
         raise ValueError(f"expected one raw resource variant; found {variants}")
+    if len(data) >= 38 and data[28] == 1:
+        (path_size,) = struct.unpack_from("<I", data, 29)
+        if 38 + path_size == len(data) and data[-1] == 0:
+            rel = data[38:-1].decode("ascii")
+            ext_file = bundles / rel
+            if ext_file.is_file():
+                return ext_file.read_bytes()
     return data[33:]
 
 
 def material_refs(data: bytes) -> list[tuple[str, str]]:
-    version, offset, _size = struct.unpack_from("<III", data)
-    if (version, offset) != (62, 28):
-        raise ValueError(f"unrecognized material header: {(version, offset)}")
+    version, offset, size = struct.unpack_from("<III", data)
+    if (version, offset) != (68, 28) or size < 28 or size > len(data) - offset:
+        raise ValueError(f"unrecognized material header: {(version, offset, size)}")
+    end = offset + size
     a, b, parent_property_count = struct.unpack_from("<QQI", data, offset + 4)
     offset += 24 + parent_property_count * 4
+    if offset + 4 > end:
+        raise ValueError("material parent properties extend beyond the parameter section")
     (count,) = struct.unpack_from("<I", data, offset)
+    if count > (end - offset - 4) // 12:
+        raise ValueError("material textures extend beyond the parameter section")
     textures = [
         struct.unpack_from("<IQ", data, offset + 4 + i * 12)[1] for i in range(count)
     ]
@@ -220,6 +232,7 @@ def scan_references(
 
 def compute_case_closure(
     cache: Path,
+    bundles: Path,
     roots: list[tuple[str, str]],
     package_set: set[tuple[str, str]],
     by_hash: dict[int, list[tuple[str, str]]],
@@ -238,7 +251,7 @@ def compute_case_closure(
         if kind in TERMINALS:
             continue
 
-        directory = "materials" if kind == "material" else "raw"
+        directory = "raw"
         payload_file = cache / directory / f"{digest}.{kind}"
         if not payload_file.is_file():
             missing_payloads.add(key)
@@ -247,16 +260,20 @@ def compute_case_closure(
         raw = payload_file.read_bytes()
         deps: set[tuple[str, str]] = set()
         if kind == "material":
-            deps.update(material_refs(raw))
+            data = raw_payload(raw, key, bundles)
+            try:
+                deps.update(material_refs(data))
+            except ValueError:
+                deps.update(scan_references(data, key, package_set, by_hash, names, {"material", "texture"}))
         elif kind == "unit" and digest in material_only_units:
             # Rigid units with explicit children need only their material references.
-            data = raw_payload(raw, key)
+            data = raw_payload(raw, key, bundles)
             deps.update(
                 dep for dep in package_set
                 if dep[0] == "material" and struct.pack("<Q", int(dep[1], 16)) in data
             )
         else:
-            data = raw_payload(raw, key)
+            data = raw_payload(raw, key, bundles)
             outside_types = (
                 {"material", "texture", "unit", "particles", "wwise_event"}
                 if key not in package_set and kind in {"particles", "flow"}
@@ -327,13 +344,19 @@ def render_lua(
     return "\n".join(lines)
 
 
+def resolve_root_digest(path: str) -> tuple[str, str | None]:
+    if path.startswith("@") and len(path) == 17:
+        return path[1:].lower(), None
+    return hhex(path), path
+
+
 def render(specifications: dict, bundles: Path, limn: Path | None) -> bytes:
     if not bundles.is_dir():
         raise FileNotFoundError(f"Darktide bundle directory not found: {bundles}")
     limn = resolve_limn(limn)
     cases = {key: (spec["package"], spec["roots"]) for key, spec in specifications.items()}
     material_only = {
-        key: {hhex(path) for path in spec["roots"].get("unit", ())}
+        key: {resolve_root_digest(path)[0] for path in spec["roots"].get("unit", ())}
         if spec.get("unit_dependencies") == "materials" else set()
         for key, spec in specifications.items()
     }
@@ -384,9 +407,10 @@ def render(specifications: dict, bundles: Path, limn: Path | None) -> bytes:
             case_roots: list[tuple[str, str]] = []
             for kind, paths in root_spec.items():
                 for path in paths:
-                    digest = hhex(path)
+                    digest, label = resolve_root_digest(path)
                     case_roots.append((kind, digest))
-                    names[(kind, digest)] = path
+                    if label is not None:
+                        names[(kind, digest)] = label
             roots_by_case[case_key] = case_roots
 
         attempted: set[tuple[str, str]] = set()
@@ -396,7 +420,7 @@ def render(specifications: dict, bundles: Path, limn: Path | None) -> bytes:
             all_missing: set[tuple[str, str]] = set()
             for case_key, (pkg, _) in cases.items():
                 closure, missing = compute_case_closure(
-                    cache, roots_by_case[case_key], manifests[pkg], by_hash, names, material_only[case_key]
+                    cache, bundles, roots_by_case[case_key], manifests[pkg], by_hash, names, material_only[case_key]
                 )
                 closures[case_key] = closure
                 unresolved_by_case[case_key] = missing
@@ -405,10 +429,7 @@ def render(specifications: dict, bundles: Path, limn: Path | None) -> bytes:
             if not pending:
                 break
             attempted.update(pending)
-            mat_digests = {d for k, d in pending if k == "material"}
-            if mat_digests:
-                run_limn_extract(limn, bundles, cache / "materials", mat_digests, {"material"}, False)
-            raw_items = {(k, d) for k, d in pending if k in (PAYLOAD_TYPES - {"material"})}
+            raw_items = {(k, d) for k, d in pending if k in PAYLOAD_TYPES}
             if raw_items:
                 run_limn_extract(
                     limn,

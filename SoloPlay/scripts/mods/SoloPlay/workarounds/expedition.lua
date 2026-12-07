@@ -1,15 +1,6 @@
 local mod = get_mod("SoloPlay")
 local ConstantElementNotificationFeed = require("scripts/ui/constant_elements/elements/notification_feed/constant_element_notification_feed")
-local ExpeditionLogicServer = require("scripts/managers/game_mode/game_modes/expedition/expedition_logic_server")
-
-mod:hook("RoamerPacing", "_get_weighted_position_from_origin", function (func, self, zone, sub_zone, sub_zone_index, zone_index)
-	if not mod.has_local_gameplay_authority() then
-		return func(self, zone, sub_zone, sub_zone_index, zone_index)
-	end
-
-	-- These arguments only identify the cache: use objects, since later nodes reuse numeric indices.
-	return func(self, zone, sub_zone, sub_zone, zone)
-end)
+local ExpeditionGenerationHandler = require("scripts/utilities/expeditions/expedition_generation_handler")
 
 -- remove debug message
 mod:hook(ConstantElementNotificationFeed, "event_add_notification_message", function (func, self, message_type, data, ...)
@@ -95,7 +86,7 @@ local WAIT_ON_CLIENTS_STATE_HANDLERS = {
 	wait_on_clients_level_despawn = _handle_wait_on_clients_level_despawn,
 }
 
-mod:hook_safe(ExpeditionLogicServer, "update", function (self)
+mod:hook_safe(ExpeditionGenerationHandler, "update", function (self)
 	if not mod.has_local_gameplay_authority() then
 		return
 	end
@@ -113,23 +104,4 @@ mod:hook_safe(ExpeditionLogicServer, "update", function (self)
 	if handler then
 		handler(self, state, state_flags)
 	end
-end)
-
--- fake expedition server client: exit safe zone trigger
-mod:hook_safe(ExpeditionLogicServer, "_on_gameplay_paused", function (self)
-	if not mod.has_local_gameplay_authority() then
-		return
-	end
-
-	local safe_zone_section = self._get_active_safe_zone_section and self:_get_active_safe_zone_section()
-	if not safe_zone_section then
-		return
-	end
-
-	local game_session_manager = Managers.state and Managers.state.game_session
-	if game_session_manager then
-		game_session_manager:send_rpc_clients("rpc_can_proceed_to_safe_zone_exit", safe_zone_section.index)
-	end
-
-	self:rpc_can_proceed_to_safe_zone_exit(nil, safe_zone_section.index)
 end)

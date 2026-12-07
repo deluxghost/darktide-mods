@@ -1,7 +1,7 @@
 {
   "unit": "content/environment/artsets/imperial/ice_zone/props/machinery/dozer/dozer_02",
-  "payload_bytes": 216743,
-  "payload_hash": "11b6597e8cd8070a",
+  "payload_bytes": 216751,
+  "payload_hash": "b15cdaf453d2b2a9",
   "stream_bytes": 750536,
   "stream_hash": "5a18e1c9c2aa427c",
   "parts": ["shoulder", "slide", "elbow", "wrist", "ram_rod", "ram_barrel", "front_jaw", "rear_jaw", "front_link", "rear_link", "front_gear", "rear_gear", "front_strut", "front_strut_barrel", "hose", "yaw_base"],

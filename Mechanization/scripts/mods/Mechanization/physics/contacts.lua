@@ -25,6 +25,7 @@ local RAM_LERP = DamageProfile.lerp_values(RAM_PROFILE, nil)
 
 local PUSH_CLEARANCE = 0.001
 local PUSH_SCALE = { light = 0.55, medium = 0.75, heavy = 0.9, explosion = 1, shield_heavy_block = 0.75, shield_explosion = 1 }
+local RESISTED_PUSH_SCALE = 0.25
 local MASS_DAMPING = 0.8
 local SPEED_POWER_BONUS = 0.5
 local MUTANT_BREEDS = {
@@ -185,17 +186,15 @@ Contacts.push_speed = function (vehicle, hit)
 		if shield:is_blocking() then
 			local minimum = template.attack_type_min_stagger_strength and template.attack_type_min_stagger_strength.melee or 0
 			if math.max(minimum, entry.strength or 0) < template.open_up_threshold then
-				return 0 -- Never borrow the native shield's accumulated opening strength.
+				kind = nil -- Never borrow the native shield's accumulated opening strength; fall back to minimal resisted push.
+			else
+				kind = template.charge_and_explosion_stagger_type or "shield_heavy_block"
 			end
-			kind = template.charge_and_explosion_stagger_type or "shield_heavy_block"
 		elseif template.always_override_stagger_type and shield:current_health() > 0 then
 			kind = template.always_override_stagger_type
 		end
 	end
-	local scale = kind and PUSH_SCALE[kind]
-	if not scale then
-		return 0
-	end
+	local scale = kind and PUSH_SCALE[kind] or RESISTED_PUSH_SCALE
 	-- Continuous speed retention derived purely from native single-hit stagger tier,
 	-- native target hit_mass, and the vehicle's stagger_power (with positive speed bonus).
 	local power = entry.preview_power or vehicle.type.contacts.stagger_power
@@ -256,7 +255,7 @@ Contacts.update = function (vehicle, time)
 				local result = health:current_health() <= amount and "died" or "damaged"
 				local damage = Damage.deal_damage(
 					unit, contact.breed, driver, driver, result, "melee", DamageProfileTemplates.default,
-					amount, 0, 0, nil, direction, "torso", nil, false, "physical", position, nil, false, 0
+					amount, 0, 0, nil, direction, "torso", nil, false, "physical", position, nil, false, 0, 0, 0
 				)
 				result = health:health_depleted() and "died" or "damaged"
 				Managers.state.attack_report:add_attack_result(

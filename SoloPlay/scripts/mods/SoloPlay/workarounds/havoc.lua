@@ -2,7 +2,6 @@ local mod = get_mod("SoloPlay")
 local GameModeExtensionHavoc = require("scripts/managers/game_mode/game_mode_extensions/game_mode_extension_havoc")
 local MechanismOnboarding = require("scripts/managers/mechanism/mechanisms/mechanism_onboarding")
 local MutatorSpawner = require("scripts/managers/mutator/mutators/mutator_spawner")
-local MutatorMonsterSpawner = require("scripts/managers/mutator/mutators/mutator_monster_spawner")
 
 -- allow starting havoc game without any modifiers
 mod:hook(GameModeExtensionHavoc, "_initialize_modifiers", function (func, self, havoc_modifiers)
@@ -27,11 +26,6 @@ mod:hook_safe(MechanismOnboarding, "init", function (self, ...)
 end)
 
 -- fix spawner mutator in unsupported missions e.g. shooting range
-mod:hook_safe(MutatorMonsterSpawner, "init", function (self, ...)
-	self._dirty_spawn_locations = self._dirty_spawn_locations or {}
-	self._num_to_spawn = self._num_to_spawn or 0
-end)
-
 mod:hook_safe(MutatorSpawner, "_setup", function (self)
 	self._dirty_spawn_locations = self._dirty_spawn_locations or {}
 	self._num_to_spawn = self._num_to_spawn or 0
@@ -73,10 +67,8 @@ local function _skip_stop_on_extension_destroyed(templates, template_name)
 	end
 end
 
-mod:hook_require("scripts/settings/buff/havoc_buff_templates", function(templates)
-	_skip_stop_on_extension_destroyed(templates, "havoc_bolstering")
+mod:hook_require("scripts/settings/buff/havoc_minion_buff_templates", function (templates)
 	_skip_stop_on_extension_destroyed(templates, "havoc_corrupted_enemies")
-	_skip_stop_on_extension_destroyed(templates, "havoc_sticky_poxburster")
 	_skip_stop_on_extension_destroyed(templates, "mutator_rotten_armor")
 end)
 
@@ -93,4 +85,41 @@ mod:hook("BtChaosMutatorDaemonhostPassiveAction", "leave", function (func, self,
 	end
 
 	Managers.state.nav_mesh:remove_nav_cost_map_volume(scratchpad.nav_cost_map_volume_id, scratchpad.nav_cost_map_id)
+end)
+
+-- vanilla tactical overlay and lobby view hardcode 4 havoc circumstance slots
+local MAX_VANILLA_HAVOC_CIRCUMSTANCES = 4
+
+local function _with_capped_havoc_circumstances(havoc_data, fn)
+	local circumstances = havoc_data and havoc_data.circumstances
+	if not circumstances or #circumstances <= MAX_VANILLA_HAVOC_CIRCUMSTANCES then
+		return fn()
+	end
+	local capped = {}
+	for i = 1, MAX_VANILLA_HAVOC_CIRCUMSTANCES do
+		capped[i] = circumstances[i]
+	end
+	havoc_data.circumstances = capped
+	local ok, result = pcall(fn)
+	havoc_data.circumstances = circumstances
+	if not ok then
+		error(result, 0)
+	end
+	return result
+end
+
+mod:hook("HudElementTacticalOverlay", "_setup_havoc_mutators", function (func, self, ...)
+	local args = { ... }
+	local count = select("#", ...)
+	return _with_capped_havoc_circumstances(self._havoc_data, function ()
+		return func(self, unpack(args, 1, count))
+	end)
+end)
+
+mod:hook("LobbyView", "_setup_havoc_info", function (func, self, ...)
+	local args = { ... }
+	local count = select("#", ...)
+	return _with_capped_havoc_circumstances(self._havoc_data, function ()
+		return func(self, unpack(args, 1, count))
+	end)
 end)

@@ -326,7 +326,7 @@ end
 
 local function move_towards (n, goal, speed, dt)
 	local step = speed * dt
-	return n + clamp((goal - n) * (1 - math.exp(-9 * dt)), -step, step)
+	return n + clamp((goal - n) * (1 - math.exp(-Settings.arm_motion.response * dt)), -step, step)
 end
 
 Arm.advance = function (state, dt, target_world, closure)
@@ -337,10 +337,11 @@ Arm.advance = function (state, dt, target_world, closure)
 		yaw, shoulder, elbow, wrist, extension = solve(g, aim, state)
 	end
 	dt = finite(dt) and clamp(dt, 0, 0.25) or 0
-	local next_yaw = state.yaw + move_towards(0, wrap_yaw(yaw - state.yaw), 2.5, dt)
-	Arm.set_parameters(state, next_yaw, move_towards(state.shoulder, shoulder, 2, dt),
-		move_towards(state.elbow, elbow, 1.7, dt), move_towards(state.wrist, wrist, 2.4, dt),
-		move_towards(state.extension, extension, 0.65, dt), closure)
+	local motion = Settings.arm_motion
+	local next_yaw = state.yaw + move_towards(0, wrap_yaw(yaw - state.yaw), motion.yaw_speed, dt)
+	Arm.set_parameters(state, next_yaw, move_towards(state.shoulder, shoulder, motion.shoulder_speed, dt),
+		move_towards(state.elbow, elbow, motion.elbow_speed, dt), move_towards(state.wrist, wrist, motion.wrist_speed, dt),
+		move_towards(state.extension, extension, motion.extension_speed, dt), closure)
 end
 
 -- Transform raw source vertices; all driven nodes are direct root children.

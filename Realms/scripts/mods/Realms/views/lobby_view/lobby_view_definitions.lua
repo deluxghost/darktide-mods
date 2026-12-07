@@ -25,7 +25,7 @@ node("list_header", 102, Layout.room_grid_top - 32, 1044, 28)
 node("room_grid", 102, Layout.room_grid_top, Layout.list_grid_size[1], Layout.list_grid_size[2])
 node("list_footer", 102, Layout.list_footer_y, 1044, Layout.list_footer_height)
 node("detail_header", 1242, Layout.panel_top + 16, 580, 108)
-node("detail_tags", 1242, Layout.panel_top + 132, 580, 62)
+node("detail_tags", 1242, Layout.panel_top + 132, 580, 88)
 node(
 	"detail_grid",
 	1242,

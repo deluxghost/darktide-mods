@@ -1,4 +1,5 @@
 local mod = get_mod("Mechanization")
+local Settings = mod.load_module("vehicles/dozer/settings")
 local Arm = mod.load_module("vehicles/dozer/arm")
 local Collision = mod.load_module("physics/collision")
 local View = mod.load_module("camera")
@@ -193,6 +194,9 @@ Weapons.update = function (v, time)
 			local hit = cycle.previous and sweep_jaws(v, cycle.previous, segments)
 			if hit then
 				cycle.hit = true
+				if v.arm_audio and v.arm_audio.wwise and Settings.arm_audio and Settings.arm_audio.impact_event then
+					WwiseWorld.trigger_resource_event(v.arm_audio.wwise, Settings.arm_audio.impact_event, hit.position)
+				end
 				Attack.execute(
 					hit.unit, v.weapon_profiles.clamp, "target_index", 1, "target_number", 1,
 					"power_level", 500, "charge_level", 1, "attack_type", "melee", "damage_type", "blunt_heavy",

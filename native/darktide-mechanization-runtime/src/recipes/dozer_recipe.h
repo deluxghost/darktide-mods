@@ -1230,7 +1230,7 @@ static const MechRigidUnitComponent mech_dozer_components[] = {
 };
 
 #define MECH_DOZER_RECIPE_BASE \
-    1294429, UINT64_C(0xd5666118512cc98d), \
+    1294437, UINT64_C(0xbb59aaf885738403), \
     116, mech_dozer_part_names, \
     1103, mech_dozer_components, \
     "mech_dozer_mesh", \

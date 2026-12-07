@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.11.0
+
+- Added new ranged weapon options
+- Updated weapon special indicator support for Patch 1.14 across all built-in custom crosshairs
+- Removed the obsolete "Melee Weapon Special State" option
+
 ## 3.10.1
 
 - Added new ranged weapon options

@@ -11,6 +11,7 @@ DisconnectReason.INVITE_REQUIRED = "realms_invite_required"
 DisconnectReason.SERVER_FULL = "realms_server_full"
 DisconnectReason.PASSWORD_INCORRECT = "realms_password_incorrect"
 DisconnectReason.PROTOCOL_MISMATCH = "realms_protocol_mismatch"
+DisconnectReason.SOLOPLAY_VERSION_MISMATCH = "realms_soloplay_version_mismatch"
 DisconnectReason.COMPAT_TAGS_MISSING = "realms_compat_tags_missing"
 DisconnectReason.GAME_VERSION_MISMATCH = "realms_game_version_mismatch"
 DisconnectReason.SERVER_CONTEXT_INVALID = "realms_server_context_invalid"
@@ -33,6 +34,7 @@ local LOCALIZATION_KEYS = {
 	[DisconnectReason.SERVER_FULL] = "loc_realms_server_full",
 	[DisconnectReason.PASSWORD_INCORRECT] = "loc_realms_password_incorrect",
 	[DisconnectReason.PROTOCOL_MISMATCH] = "loc_realms_protocol_mismatch",
+	[DisconnectReason.SOLOPLAY_VERSION_MISMATCH] = "loc_realms_soloplay_version_mismatch",
 	[DisconnectReason.COMPAT_TAGS_MISSING] = "loc_realms_compat_tags_missing",
 	[DisconnectReason.GAME_VERSION_MISMATCH] = "loc_realms_game_version_mismatch",
 	[DisconnectReason.SERVER_CONTEXT_INVALID] = "loc_realms_server_context_invalid",
@@ -51,6 +53,9 @@ end
 function DisconnectReason.localization_key(reason, has_description_params)
 	if reason == DisconnectReason.COMPAT_TAGS_MISSING and not has_description_params then
 		return "loc_realms_compat_tags_missing_no_details"
+	end
+	if reason == DisconnectReason.SOLOPLAY_VERSION_MISMATCH and not has_description_params then
+		return "loc_realms_soloplay_version_mismatch_no_details"
 	end
 
 	return LOCALIZATION_KEYS[reason]

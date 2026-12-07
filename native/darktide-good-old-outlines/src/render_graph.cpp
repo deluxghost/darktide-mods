@@ -13,7 +13,7 @@ static_assert(sizeof(ConfigValue) == 16);
 namespace {
 constexpr size_t ConfigEntrySize = 12;
 constexpr uint32_t ObjectKind = 6;
-constexpr uint32_t ExecuteContextCommand = 0xf;
+constexpr uint32_t ExecuteContextCommand = 0xe;
 } // namespace
 
 bool RenderGraph::initialize(void *renderer, const uint8_t *config, uint32_t size, char *error,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.8
+
+- Fixed for Patch 1.14
+- Unified region saving across all mission modes
+- Fixed saved region still being applied while the mod is disabled
+
 ## 1.1.7
 
 - Updated mod metadata for new DMF

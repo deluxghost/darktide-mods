@@ -4,17 +4,27 @@ local Configuration = {}
 Configuration.vehicles = {
 	{
 		id = "lionheart",
-		values = { health = 50000, main_damage = 4000, front_damage = 1200 },
+		values = { health = 50000, main_damage = 4000, front_damage = 1000 },
 		weapons = { "main", "front" },
 	},
 	{
+		id = "demolisher",
+		values = { health = 50000, main_damage = 4000, front_damage = 1000, side_damage = 1800 },
+		weapons = { "main", "front", "side" },
+	},
+	{
 		id = "valkyrie",
-		values = { health = 35000, laser_damage = 800, rocket_damage = 3600 },
+		values = { health = 35000, laser_damage = 800, rocket_damage = 2200 },
 		weapons = { "laser", "rocket" },
 	},
 	{ id = "wolfquad", values = { health = 2000 }, weapons = {} },
 	{ id = "goliath", values = { health = 15000 }, weapons = {} },
 	{ id = "dozer", values = { health = 20000, clamp_damage = 1400 }, weapons = { "clamp" } },
+	{
+		id = "chimera",
+		values = { health = 30000, main_damage = 850, front_damage = 380, side_damage = 400 },
+		weapons = { "main", "front", "side" },
+	},
 }
 
 local by_id = {}

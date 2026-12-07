@@ -157,13 +157,13 @@ local function check_unit_rig(runtime)
 		return tonumber(runtime.MechRuntime_UnitMaterialAbiVersion())
 	end)
 	if not available or abi ~= 2 then
-		return false, "Runtime-derived dozer materials require an updated Mechanization runtime and a game restart"
+		return false, "Runtime-derived vehicle materials require an updated Mechanization runtime and a game restart"
 	end
 	local has_rig, rig_abi = pcall(function ()
 		return tonumber(runtime.MechRuntime_UnitRigAbiVersion())
 	end)
-	if not has_rig or rig_abi ~= 1 then
-		return false, "The derived dozer arm and root require an updated Mechanization runtime and a game restart"
+	if not has_rig or rig_abi ~= 2 then
+		return false, "Derived vehicle rigs require an updated Mechanization runtime and a game restart"
 	end
 	unit_rig_checked = true
 	return true
@@ -194,7 +194,7 @@ function Native.unit_initialize()
 			and runtime.MechRuntime_UnitReleaseSync)
 	end)
 	if not available then
-		return false, "Dozer resources require an updated Mechanization runtime and a game restart"
+		return false, "Derived vehicle resources require an updated Mechanization runtime and a game restart"
 	end
 	error_buffer[0] = 0
 	if runtime.MechRuntime_UnitInitialize(error_buffer, ERROR_CAPACITY) ~= 0 then
@@ -204,31 +204,42 @@ function Native.unit_initialize()
 	return true
 end
 
-function Native.unit_begin()
+function Native.unit_begin(recipe)
+	if type(recipe) ~= "string" or recipe == "" then
+		return false, "Derived vehicle recipe name is required"
+	end
 	local ok, err = Native.unit_initialize()
 	if not ok then return false, err end
 	error_buffer[0] = 0
-	if state.runtime.MechRuntime_UnitBegin(error_buffer, ERROR_CAPACITY) ~= 0 then
+	if state.runtime.MechRuntime_UnitBegin(recipe, error_buffer, ERROR_CAPACITY) ~= 0 then
 		return false, read_error(error_buffer)
 	end
 	return true
 end
 
-function Native.unit_poll()
-	if not state.unit_initialized then return nil, "Dozer resources are not initialized" end
+function Native.unit_poll(recipe)
+	if type(recipe) ~= "string" or recipe == "" then
+		return nil, "Derived vehicle recipe name is required"
+	end
+	if not state.unit_initialized then return nil, "Derived vehicle resources are not initialized" end
 	local supported, support_error = check_unit_rig(state.runtime)
 	if not supported then return nil, support_error end
 	error_buffer[0] = 0
-	local rc = state.runtime.MechRuntime_UnitPoll(error_buffer, ERROR_CAPACITY)
+	local rc = state.runtime.MechRuntime_UnitPoll(recipe, error_buffer, ERROR_CAPACITY)
 	if rc < 0 then return nil, read_error(error_buffer) end
 	return rc == 1
 end
 
-function Native.unit_release(immediate)
+function Native.unit_release(recipe, immediate)
+	if type(recipe) ~= "string" or recipe == "" then
+		return nil, "Derived vehicle recipe name is required"
+	end
 	if not state.unit_initialized then return true end
+	local supported, support_error = check_unit_rig(state.runtime)
+	if not supported then return nil, support_error end
 	error_buffer[0] = 0
 	local release = immediate and state.runtime.MechRuntime_UnitReleaseSync or state.runtime.MechRuntime_UnitRelease
-	local rc = release(error_buffer, ERROR_CAPACITY)
+	local rc = release(recipe, error_buffer, ERROR_CAPACITY)
 	if rc < 0 then return nil, read_error(error_buffer) end
 	return rc == 0
 end

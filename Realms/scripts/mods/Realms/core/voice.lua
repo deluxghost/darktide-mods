@@ -34,7 +34,10 @@ local function set_speaking(speaker, speaking)
 	end
 
 	speaker.participant.is_speaking = speaking
-	Managers.event:trigger("chat_manager_participant_update", CHANNEL, speaker.participant)
+
+	if Managers.event then
+		Managers.event:trigger("chat_manager_participant_update", CHANNEL, speaker.participant)
+	end
 end
 
 function Voice.stop()
@@ -51,7 +54,7 @@ function Voice.stop()
 	last_capture_stream, volume = nil, nil
 	last_packet_speaking = false
 	next_speaker = 0
-	if was_running then
+	if was_running and Managers.event then
 		Managers.event:trigger("voip_manager_updated_channel_state", CHANNEL, ChatConstants.ChannelConnectionState.DISCONNECTED, false)
 	end
 

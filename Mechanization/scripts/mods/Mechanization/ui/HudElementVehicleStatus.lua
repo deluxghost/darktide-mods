@@ -9,6 +9,7 @@ local BLOCK_GAP = 16
 local LINE_HEIGHT = 18
 local SECTION_GAP = 6
 local BAR_HEIGHT = 3
+local MAX_INFO_WIDTH = 280
 
 local function text_pass (id, size, color, alignment)
 	return {
@@ -140,10 +141,10 @@ HudElementVehicleStatus._layout = function (self, ui_renderer, rows)
 	local width = math.max(widths.title, status_width, widths.exit)
 	local block_width = 0
 	local label_height, text_height = LINE_HEIGHT, LINE_HEIGHT
-	for index = 1, #rows do
+	for index, row in ipairs(rows) do
 		local key = "weapon_" .. index
-		measure(key .. "_label")
-		measure(key .. "_text")
+		measure(key .. "_label", row.label_reference)
+		measure(key .. "_text", row.text_reference)
 		block_width = math.max(block_width, widths[key .. "_label"], widths[key .. "_text"])
 		label_height = math.max(label_height, heights[key .. "_label"])
 		text_height = math.max(text_height, heights[key .. "_text"])
@@ -152,10 +153,12 @@ HudElementVehicleStatus._layout = function (self, ui_renderer, rows)
 	local weapons_width = #rows > 0 and block_width * #rows + BLOCK_GAP * (#rows - 1) or 0
 	width = math.max(width, weapons_width) + PADDING * 2
 	local y = PADDING
+	local info_width = math.min(width - PADDING * 2, math.max(MAX_INFO_WIDTH, status_width, widths.exit))
+	local info_left = (width - info_width) * 0.5
 	place(style.title, PADDING, y, width - PADDING * 2, heights.title)
 	y = y + heights.title
-	place(style.health, PADDING, y, widths.health, status_height)
-	place(style.summary, width - PADDING - widths.summary, y, widths.summary, status_height)
+	place(style.health, info_left, y, widths.health, status_height)
+	place(style.summary, info_left + info_width - widths.summary, y, widths.summary, status_height)
 	if content.health ~= "" or content.summary ~= "" then
 		y = y + status_height
 	end
@@ -172,8 +175,8 @@ HudElementVehicleStatus._layout = function (self, ui_renderer, rows)
 		end
 		y = y + label_height + text_height + BAR_HEIGHT + SECTION_GAP
 	end
-	place(style.exit, PADDING, y, width - PADDING * 2, heights.exit)
-	place(style.exit_progress, PADDING, y + heights.exit, (width - PADDING * 2) * self._interaction_progress)
+	place(style.exit, info_left, y, info_width, heights.exit)
+	place(style.exit_progress, info_left, y + heights.exit, info_width * self._interaction_progress)
 	self:_set_scenegraph_size("status", width, y + heights.exit + BAR_HEIGHT + PADDING)
 end
 
@@ -196,10 +199,13 @@ HudElementVehicleStatus.update = function (self, dt, t, ui_renderer, render_sett
 	if v and v.type.status then
 		for _, row in ipairs(v.type.status(v, session.clock)) do
 			if session.occupants.action_owner(v, row.action) == occupant then
-				local binding = v.type.actions[row.action]
+				local binding = session.occupants.action_binding(v, occupant, row.action) or v.type.actions[row.action]
 				local alias = Managers.ui:get_input_alias_key(binding, "Ingame")
 				local key = InputUtils.input_text_for_current_input_device("Ingame", alias, false)
 				row.label = key .. " " .. row.label
+				if row.label_reference then
+					row.label_reference = key .. " " .. row.label_reference
+				end
 				rows[#rows + 1] = row
 			end
 		end

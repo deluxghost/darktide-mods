@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.2
+
+- Fixed for Patch 1.14
+- Improved hook chaining compatibility with other native mods
+
 ## 2.0.1
 
 - Fixed resource loading initialization failures when no nearby address space is available for hook trampolines

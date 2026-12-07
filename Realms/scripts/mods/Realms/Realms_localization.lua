@@ -343,6 +343,10 @@ local localization = {
 		en = "%d more",
 		["zh-cn"] = "另有 %d 项",
 	},
+	lobby_compat_tags = {
+		en = "Compatibility Tags",
+		["zh-cn"] = "兼容标签",
+	},
 	lobby_not_accepting_joins = {
 		en = "This room is not currently accepting joins.",
 		["zh-cn"] = "此房间当前不接受加入。",
@@ -479,6 +483,10 @@ local localization = {
 		en = "The preparation session received invalid network data.",
 		["zh-cn"] = "准备会话收到了无效的网络数据。",
 	},
+	expedition_soloplay_unavailable = {
+		en = "Unavailable",
+		["zh-cn"] = "不可用",
+	},
 	chat_message_invalid = {
 		en = "Chat messages must contain between 1 and 200 characters.",
 		["zh-cn"] = "聊天消息必须包含 1 到 200 个字符。",
@@ -495,6 +503,10 @@ local localization = {
 
 local native_localization = {
 	loc_realms_invite_code = localization.invite_code,
+	loc_realms_scroll_details = {
+		en = "Scroll Details",
+		["zh-cn"] = "滚动详情",
+	},
 	loc_realms_chat_channel = {
 		en = "Realm",
 		["zh-cn"] = "领域",
@@ -554,6 +566,14 @@ local native_localization = {
 	loc_realms_protocol_mismatch = {
 		en = "The Realms protocol versions do not match.",
 		["zh-cn"] = "双方的领域协议版本不一致。",
+	},
+	loc_realms_soloplay_version_mismatch = {
+		en = "SoloPlay version is incompatible with the host.\nHost SoloPlay: {host_version}\nYour SoloPlay: {local_version}\nPlease use a SoloPlay version compatible with the host.",
+		["zh-cn"] = "SoloPlay 版本与房主不兼容。\n房主 SoloPlay：{host_version}\n当前 SoloPlay：{local_version}\n请使用与房主兼容的 SoloPlay 版本。",
+	},
+	loc_realms_soloplay_version_mismatch_no_details = {
+		en = "SoloPlay version is incompatible with the host. Please use a SoloPlay version compatible with the host.",
+		["zh-cn"] = "SoloPlay 版本与房主不兼容，请使用与房主兼容的 SoloPlay 版本。",
 	},
 	loc_realms_compat_tags_missing = {
 		en = "Missing compatibility tags required by the host:\n{missing_compat_tags}",

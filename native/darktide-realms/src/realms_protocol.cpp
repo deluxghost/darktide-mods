@@ -309,7 +309,7 @@ bool add_lobby_member(void *lobby, uint64_t peer_id, uint16_t port, uint32_t cha
     std::memcpy(member + kLanLobbyMemberChannelOffset, &channel_id, sizeof(channel_id));
     std::memcpy(member + kLanLobbyMemberAllocatorOffset, &allocator, sizeof(allocator));
     std::memcpy(member + kLanLobbyMemberAllocatorMirrorOffset, &allocator, sizeof(allocator));
-    const uint64_t added = g_add_lobby_member(lobby, member, port);
+    const uint8_t added = g_add_lobby_member(lobby, member, port);
     g_destroy_lobby_member(member);
     return added != 0;
 }

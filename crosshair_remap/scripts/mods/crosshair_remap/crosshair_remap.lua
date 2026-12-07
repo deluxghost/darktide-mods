@@ -8,6 +8,7 @@ local settings_migration = {
 	shotgun_slug = "cross",
 	ironsight_dot = "dot",
 	ironsight_chevron = "chevron",
+	dot_special = "special_circle",
 }
 
 local function collect_settings()
@@ -156,6 +157,15 @@ local weapon_class_filter = {
 	phosphor_pistol_class = {
 		keywords = { "phosphor_pistol" },
 	},
+	crossbow_class = {
+		keywords = { "crossbow" },
+	},
+	flamer_pistol_class = {
+		keywords = { "flamer_pistol" },
+	},
+	meltagun_class = {
+		keywords = { "melta_gun" },
+	},
 }
 local class_name_filter = {}
 local class_name_prefix_filter = {}
@@ -177,6 +187,7 @@ local special_shotgun_class = {
 	"shotgun_kantrael_class",
 	"exterminator_shotgun_stun_class",
 	"exterminator_shotgun_rending_class",
+	"crossbow_class",
 }
 
 local function get_filtered_weapon_class(weapon_template_name, weapon_template)
@@ -257,7 +268,7 @@ end
 
 local function retrieve_ranged_weapon_setting(weapon_class, in_alt_fire, in_special)
 	local suffix = in_alt_fire and "_secondary" or "_primary"
-	if in_special and not in_alt_fire then
+	if in_special and (not in_alt_fire or weapon_class == "crossbow_class") then
 		suffix = "_special"
 	end
 	return mod.settings[weapon_class .. suffix]
@@ -294,25 +305,7 @@ local altfire_action_kinds = {
 	flamer_gas = true,
 }
 
-local function get_dynamic_crosshair_type(crosshair_settings, player_extensions, unit_data_extension)
-	if not crosshair_settings or not crosshair_settings.crosshair_type_func then
-		return nil
-	end
-
-	local inventory_component = unit_data_extension:read_component("inventory")
-	local wielded_slot = inventory_component.wielded_slot
-	local slot_settings = slot_configuration[wielded_slot]
-
-	if not slot_settings or slot_settings.slot_type ~= "weapon" then
-		return nil
-	end
-
-	local condition_func_params = player_extensions.weapon:condition_func_params(wielded_slot)
-
-	return crosshair_settings.crosshair_type_func(condition_func_params)
-end
-
-mod:hook_origin("HudElementCrosshair", "_get_current_crosshair_type", function (self, crosshair_settings)
+mod:hook_origin("HudElementCrosshair", "_get_current_crosshair_type", function (self)
 	if is_in_hub() then
 		return "none"
 	end
@@ -354,10 +347,6 @@ mod:hook_origin("HudElementCrosshair", "_get_current_crosshair_type", function (
 				end
 
 				if WeaponTemplate.is_melee(weapon_template) then
-					if get_dynamic_crosshair_type(crosshair_settings, player_extensions, unit_data_extension) == "dot_special" then
-						return mod.settings["melee_special_class"]
-					end
-
 					return mod.settings["melee_class"]
 				end
 

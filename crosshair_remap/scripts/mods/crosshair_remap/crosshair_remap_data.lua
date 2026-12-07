@@ -52,7 +52,6 @@ return {
 		widgets = {
 			make_dropdown("none_class", "none"),
 			make_dropdown("melee_class", "dot"),
-			make_dropdown("melee_special_class", "dot_special"),
 			make_dropdown("ability_class", "dot"),
 			make_dropdown("missile_launcher_class", "bfg"),
 			make_dropdown("cryptic_servo_skull_class", "dot"),
@@ -99,6 +98,9 @@ return {
 			make_group("arc_rifle_class", "bfg", "bfg"),
 			make_group("galvanic_rifle_class", "cross", "ironsight"),
 			make_group("phosphor_pistol_class", "bfg", "ironsight"),
+			make_group("crossbow_class", "cross", "cross", "bfg"),
+			make_group("flamer_pistol_class", "flamer", "flamer"),
+			make_group("meltagun_class", "bfg", "bfg"),
 		}
 	}
 }

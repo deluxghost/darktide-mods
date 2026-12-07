@@ -75,25 +75,31 @@ def _validate_tracked(cfg):
     groups = {(kind, side): set() for kind in ("track", "wheel") for side in (-1, 1)}
     for part in parts:
         kind, side, name = part["kind"], part["side"], part["name"]
-        _require(kind in ("track", "wheel"), f"Invalid kind: {kind!r}")
-        _require(type(side) is int and side in (-1, 1), "Invalid part side")
+        _require(kind in ("track", "wheel", "rigid"), f"Invalid kind: {kind!r}")
         _require(_node_name(name) and name not in names, "Invalid or duplicate node name")
         names.add(name)
+        center = _vector(part["center"], 3)
+        if kind == "rigid":
+            _require(type(side) is int and side == 0, "Invalid rigid part side")
+            _integer(part["index"], 0, len(parts) - 1)
+            continue
+        _require(type(side) is int and side in (-1, 1), "Invalid part side")
         curve = curves[0 if side == -1 else 1]
         index = _integer(part["index"], 0, (len(curve) if kind == "track" else len(parts)) - 1)
         indices = groups[kind, side]
         _require(index not in indices, f"Duplicate part: {(kind, side, index)}")
         indices.add(index)
-        center = _vector(part["center"], 3)
         if kind == "track":
-            _require(curve[index] == center[1:], "Track curve point does not match part center")
+            expected_pt = [center[0], center[2]] if cfg.get("forward_axis") == "x" else center[1:]
+            _require(curve[index] == expected_pt, "Track curve point does not match part center")
         else:
             radius, = _vector([part["radius"]], 1)
             _require(radius > 0, "Wheel radius must be positive")
     for side, curve in zip((-1, 1), curves):
         _require(len(groups["track", side]) == len(curve), f"Incomplete track indices on side {side}")
         indices = groups["wheel", side]
-        _require(indices and indices == set(range(len(indices))), f"Incomplete wheel indices on side {side}")
+        if indices:
+            _require(indices == set(range(len(indices))), f"Incomplete wheel indices on side {side}")
 
     policy = cfg["geometry_policy"]
     full, overlays = policy["full"], policy["wheel_overlays"]
@@ -218,7 +224,7 @@ def _tracked_header(cfg, symbol):
                  f"static const MechRigidUnitRecipe {symbol}_recipe = {{",
                  f"    {base},", "    NULL, 0, /* face_slots, face_slot_count */",
                  "    NULL, 0, /* face_parts, face_part_count */",
-                 "    0, /* allow_full_partition */", "};", "", "#endif", ""))
+                 f'    {1 if cfg.get("allow_full_partition") else 0}, /* allow_full_partition */', "};", "", "#endif", ""))
     return _bytes(rows)
 
 

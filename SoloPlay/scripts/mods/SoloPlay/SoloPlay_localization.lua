@@ -1,4 +1,4 @@
-return {
+local localization = {
 	mod_name = {
 		en = "Solo Play",
 		["zh-cn"] = "单人游戏",
@@ -161,17 +161,155 @@ return {
 		ru = "Особое условие",
 		["zh-tw"] = "特殊狀況",
 	},
-	label_circumstance1 = {
-		en = "Havoc Condition 1",
-		["zh-cn"] = "浩劫状况 1",
-		ru = "Условие Верной смерти 1",
-		["zh-tw"] = "浩劫條件 1",
+	label_havoc_conditions = {
+		en = "Havoc Conditions",
+		["zh-cn"] = "浩劫状况",
+		["zh-tw"] = "浩劫條件",
+		ru = "Условия Верной смерти",
 	},
-	label_circumstance2 = {
-		en = "Havoc Condition 2",
-		["zh-cn"] = "浩劫状况 2",
-		ru = "Условие Верной смерти 2",
-		["zh-tw"] = "浩劫條件 2",
+	tab_normal = {
+		en = "Normal",
+		["zh-cn"] = "常规",
+		["zh-tw"] = "一般",
+		ru = "Обычный",
+	},
+	mortis_island = {
+		en = "Island",
+		["zh-cn"] = "岛屿",
+		["zh-tw"] = "島嶼",
+	},
+	mortis_island_desc_island_void = {
+		en = "Industrial",
+		["zh-cn"] = "工业区",
+		["zh-tw"] = "工業區",
+	},
+	mortis_island_desc_island_rooftops = {
+		en = "Streets",
+		["zh-cn"] = "街道",
+		["zh-tw"] = "街道",
+	},
+	mortis_island_desc_island_machine = {
+		en = "Snowfield",
+		["zh-cn"] = "雪地",
+		["zh-tw"] = "雪地",
+	},
+	mission_seed = {
+		en = "Mission Seed",
+		["zh-cn"] = "任务种子",
+		["zh-tw"] = "任務種子",
+	},
+	mission_seed_description = {
+		en = "Leave blank to use a random seed. Mortis Trials mode is not supported.\n"
+			.. "Official games cannot be fully reproduced from a seed.",
+		["zh-cn"] = "留空将使用随机种子。不支持死灵试炼模式。\n"
+			.. "无法通过种子完全重现官方游戏流程。",
+		["zh-tw"] = "留空將使用隨機種子。不支援死靈試煉模式。\n"
+			.. "無法透過種子完全重現官方遊戲流程。",
+	},
+	mission_seed_command_desc = {
+		en = "Show mission seed",
+		["zh-cn"] = "获取任务种子",
+		["zh-tw"] = "取得任務種子",
+	},
+	mission_seed_unavailable = {
+		en = "Mission seed is currently unavailable.",
+		["zh-cn"] = "当前无法获取任务种子。",
+		["zh-tw"] = "目前無法取得任務種子。",
+	},
+	button_start_mortis = {
+		en = "Start Mortis Trials",
+		["zh-cn"] = "开始死灵试炼",
+		["zh-tw"] = "開始死靈試煉",
+	},
+	button_start_expedition = {
+		en = "Start Expedition",
+		["zh-cn"] = "开始探险游戏",
+		["zh-tw"] = "開始探險遊戲",
+	},
+	selected_count = {
+		en = "%d selected",
+		["zh-cn"] = "已选 %d 项",
+		["zh-tw"] = "已選 %d 項",
+	},
+	exp_operation = {
+		en = "Operation Settings",
+		["zh-cn"] = "行动设置",
+		["zh-tw"] = "行動設定",
+	},
+	exp_zones = {
+		en = "%s count",
+		["zh-cn"] = "%s数量",
+		["zh-tw"] = "%s數量",
+	},
+	exp_pois = {
+		en = "Points of interest per zone",
+		["zh-cn"] = "每区兴趣点",
+		["zh-tw"] = "每區興趣點",
+	},
+	exp_final_extract = {
+		en = "Final zone extraction only",
+		["zh-cn"] = "仅最终区可撤离",
+		["zh-tw"] = "僅最終區可撤離",
+	},
+	exp_auspex = {
+		en = "Auspex navigation",
+		["zh-cn"] = "鸟卜仪导航",
+		["zh-tw"] = "鳥卜儀導航",
+	},
+	exp_auspex_tip = {
+		en = "Turn this off to start without an auspex map.",
+		["zh-cn"] = "关闭后，开局不发放鸟卜仪地图。",
+		["zh-tw"] = "關閉後，開局不發放鳥卜儀地圖。",
+	},
+	exp_timing = {
+		en = "Timing",
+		["zh-cn"] = "计时",
+		["zh-tw"] = "計時",
+	},
+	exp_timer = {
+		en = "Time limit",
+		["zh-cn"] = "时间限制",
+		["zh-tw"] = "時間限制",
+	},
+	exp_time = {
+		en = "Initial time",
+		["zh-cn"] = "初始时间",
+		["zh-tw"] = "初始時間",
+	},
+	exp_bonus = {
+		en = "Refuge bonus",
+		["zh-cn"] = "避难所补时",
+		["zh-tw"] = "避難所補時",
+	},
+	exp_minutes_value = {
+		en = "%s min",
+		["zh-cn"] = "%s 分",
+		["zh-tw"] = "%s 分",
+	},
+	exp_daytime = {
+		en = "Time of day",
+		["zh-cn"] = "时段",
+		["zh-tw"] = "時段",
+	},
+	exp_store = {
+		en = "Products",
+		["zh-cn"] = "商品",
+		["zh-tw"] = "商品",
+	},
+	exp_free = {
+		en = "Free trades",
+		["zh-cn"] = "免费兑换",
+		["zh-tw"] = "免費兌換",
+	},
+	exp_drops = {
+		en = "Scavenge Zone store pickups",
+		["zh-cn"] = "拾荒区生成商店物品",
+		["zh-tw"] = "拾荒區生成商店物品",
+	},
+	exp_offline_note = {
+		en = "Local games cannot provide the exact same Expedition experience as online games.",
+		["zh-cn"] = "本地游戏无法提供与在线游戏完全一致的探险体验。",
+		["zh-tw"] = "本機遊戲無法提供與線上遊戲完全一致的探險體驗。",
 	},
 	label_mission_giver = {
 		en = "Mission Giver",
@@ -206,19 +344,17 @@ return {
 
 	tip_solo_offline = {
 		en = "Local games are mainly for testing; the experience may differ from official games.\n"
-			.. "You can't get any official rewards or progression in local games.",
+			.. "You can't get any official rewards or progression in local games.\n"
+			.. "Some options may not be supported, have no effect, or cause crashes.",
 		["zh-cn"] = "本地游戏主要用于测试，其体验可能与官方游戏不同。\n"
-			.. "你无法从本地游戏中获得任何官方奖励或进度。",
+			.. "你无法从本地游戏中获得任何官方奖励或进度。\n"
+			.. "某些选项可能不受支持、不生效或导致崩溃。",
 		ru = "Локальная игра предназначена в основном для тестирования, впечатления от неё могут отличаться от официальной игры.\n"
-			.. "В локальной игре вы не сможете получить никаких официальных наград или прогресса.",
+			.. "В локальной игре вы не сможете получить никаких официальных наград или прогресса.\n"
+			.. "Некоторые параметры могут не поддерживаться, не иметь эффекта или вызывать вылеты.",
 		["zh-tw"] = "本機遊戲主要用於測試，其體驗可能與官方遊戲有所不同。\n"
-			.. "你無法從本機遊戲中獲得任何官方獎勵或進度。",
-	},
-	tip_invalid_combination = {
-		en = "Note: some options may not be supported, have no effect, or cause crashes.",
-		["zh-cn"] = "注意：某些选项可能不受支持、不生效或导致崩溃。",
-		ru = "Примечание: некоторые параметры могут не поддерживаться, не иметь эффекта или вызывать вылеты!",
-		["zh-tw"] = "注意：某些選項可能不受支援、無效或導致遊戲崩潰。",
+			.. "你無法從本機遊戲中獲得任何官方獎勵或進度。\n"
+			.. "某些選項可能不受支援、無效或導致遊戲崩潰。",
 	},
 	msg_not_available = {
 		en = "Local games are currently unavailable",
@@ -403,3 +539,30 @@ return {
 		["zh-tw"] = "玩家近戰攻擊速度 +%d%%\n玩家遠程射擊速度 +%d%%",
 	},
 }
+
+local native_localization = {
+	loc_soloplay_scroll_conditions = {
+		en = "Scroll Havoc Conditions",
+		["zh-cn"] = "滚动浩劫状况",
+		ru = "Прокрутить условия",
+		["zh-tw"] = "捲動浩劫條件",
+	},
+	loc_soloplay_mission_options = {
+		en = "Mission Options",
+		["zh-cn"] = "任务选项",
+		["zh-tw"] = "任務選項",
+	},
+}
+
+local localization_manager = Managers.localization
+local language = localization_manager:language()
+local backend_localizations = {}
+
+for key, translations in pairs(native_localization) do
+	backend_localizations[key] = translations[language] or translations.en
+end
+
+localization_manager:append_backend_localizations(backend_localizations)
+localization_manager:reset_cache()
+
+return localization

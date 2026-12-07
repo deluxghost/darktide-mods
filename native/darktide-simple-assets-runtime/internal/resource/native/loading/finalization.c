@@ -17,8 +17,9 @@ int sa_finalize_external_resource(
         sa_set_error(error, error_size, "cannot finalize a null raw resource");
         return 0;
     }
-    if (!sa_find_resource_type_record(
-            &g_engine, type_hash, "external resource", &record,
+    if (!dtintutils_resource_find_type_record(
+            g_engine.resource_manager_slot, &g_engine.type_layout,
+            type_hash, "external resource", &record,
             error, error_size)) {
         return 0;
     }

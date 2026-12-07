@@ -13,6 +13,7 @@ extern "C" {
 #define DTINTUTILS_MAX_IDA_PATTERN_BYTES 512u
 #define DTINTUTILS_LOCATOR_MAX_STEPS 32u
 #define DTINTUTILS_LOCATOR_MAX_CANDIDATES 65536u
+#define DTINTUTILS_MAX_ENTRY_SNAPSHOT_BYTES 64u
 #define DTINTUTILS_REGISTER_NONE (-1)
 #define DTINTUTILS_REGISTER_RIP 16
 
@@ -207,6 +208,23 @@ typedef struct DtIntUtilsHookRequest {
     size_t expected_size;
 } DtIntUtilsHookRequest;
 
+typedef enum DtIntUtilsDetourKind {
+    DTINTUTILS_DETOUR_NONE = 0,
+    DTINTUTILS_DETOUR_REL32_JMP,
+    DTINTUTILS_DETOUR_RIP_IND_JMP,
+    DTINTUTILS_DETOUR_MOV_REG_JMP,
+    DTINTUTILS_DETOUR_ABS_IND_JMP
+} DtIntUtilsDetourKind;
+
+typedef struct DtIntUtilsEntrySnapshot {
+    DtIntUtilsDetourKind detour_kind;
+    size_t detour_size;
+    const void *detour_target;
+    size_t skip_size;
+    DtIntUtilsPatternByte expected[DTINTUTILS_MAX_ENTRY_SNAPSHOT_BYTES];
+    size_t expected_size;
+} DtIntUtilsEntrySnapshot;
+
 typedef struct DtIntUtilsCallPatch {
     uint8_t *call_site;
     void *original_target;
@@ -393,6 +411,20 @@ int dtintutils_locate_unique_function(
     size_t error_size
 );
 
+int dtintutils_hook_snapshot_entry(
+    const void *target,
+    size_t target_size,
+    const DtIntUtilsPatternByte *original_entry,
+    size_t original_entry_size,
+    DtIntUtilsEntrySnapshot *snapshot
+);
+
+int dtintutils_function_body_after_snapshot(
+    const DtIntUtilsFunction *function,
+    const DtIntUtilsEntrySnapshot *snapshot,
+    DtIntUtilsFunction *body
+);
+
 int dtintutils_hook_install(
     DtIntUtilsHook *hook,
     void *target,
@@ -403,7 +435,41 @@ int dtintutils_hook_install(
     size_t error_size
 );
 
+int dtintutils_hook_install_absolute(
+    DtIntUtilsHook *hook,
+    void *target,
+    void *detour,
+    const DtIntUtilsPatternByte *expected,
+    size_t expected_size,
+    char *error,
+    size_t error_size
+);
+
+int dtintutils_hook_install_chainable(
+    DtIntUtilsHook *hook,
+    void *target,
+    void *detour,
+    const DtIntUtilsPatternByte *expected,
+    size_t expected_size,
+    char *error,
+    size_t error_size
+);
+
 int dtintutils_hooks_install(
+    const DtIntUtilsHookRequest *requests,
+    size_t request_count,
+    char *error,
+    size_t error_size
+);
+
+int dtintutils_hooks_install_absolute(
+    const DtIntUtilsHookRequest *requests,
+    size_t request_count,
+    char *error,
+    size_t error_size
+);
+
+int dtintutils_hooks_install_chainable(
     const DtIntUtilsHookRequest *requests,
     size_t request_count,
     char *error,

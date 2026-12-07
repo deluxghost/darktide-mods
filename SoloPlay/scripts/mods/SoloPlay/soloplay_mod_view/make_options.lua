@@ -1,211 +1,145 @@
 local mod = get_mod("SoloPlay")
-local SoloPlaySettings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
+local settings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
+local flags = require("scripts/settings/expeditions/expedition_mission_flags")
 
-local make_options = {}
+local options = {}
 
-local function havoc_circumstance_display_name(circumstance_name)
-	return SoloPlaySettings.loc.havoc_circumstances[circumstance_name] or SoloPlaySettings.loc.circumstances[circumstance_name]
-end
-
-make_options.normal_mission = function (current)
-	local options = {}
-	for _, mission_name in ipairs(SoloPlaySettings.order.missions) do
-		local option = {
-			ignore_localization = true,
-			display_name = SoloPlaySettings.loc.missions[mission_name],
-			id = mission_name,
-			value = mission_name,
-		}
-		options[#options+1] = option
-	end
-	return options
-end
-
-make_options.normal_side_mission = function (current)
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text_none"),
-			id = "default",
-			value = "default",
-		},
+local function option(id, name, description)
+	return {
+		id = id,
+		display_name = name,
+		description = description,
 	}
-	for _, side_mission_name in ipairs(SoloPlaySettings.order.side_missions) do
-		local option = {
-			ignore_localization = true,
-			display_name = SoloPlaySettings.loc.side_missions[side_mission_name],
-			id = side_mission_name,
-			value = side_mission_name,
-		}
-		options[#options+1] = option
-	end
-	return options
 end
 
-make_options.normal_circumstance = function (current)
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text_none"),
-			id = "default",
-			value = "default",
-		},
-	}
-	local allow_list = SoloPlaySettings.lookup.circumstances_of_missions[current.normal_mission]
-	for _, circumstance_name in ipairs(SoloPlaySettings.order.circumstances) do
-		if not allow_list or allow_list[circumstance_name] then
-			local option = {
-				ignore_localization = true,
-				display_name = SoloPlaySettings.loc.circumstances[circumstance_name],
-				id = circumstance_name,
-				value = circumstance_name,
-			}
-			options[#options+1] = option
+local function catalog(order, names, first, descriptions, allowed)
+	local result = first and { option("default", first) } or {}
+	for _, id in ipairs(settings.order[order]) do
+		if not allowed or allowed[id] then
+			result[#result + 1] = option(id, names[id] or id, descriptions and descriptions[id])
 		end
 	end
-	return options
+	return result
 end
 
-make_options.normal_mission_giver = function (current)
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text"),
-			id = "default",
-			value = "default",
-		},
+function options.normal_mission()
+	return catalog("missions", settings.loc.missions)
+end
+
+function options.havoc_mission()
+	return catalog("havoc_missions", settings.loc.missions)
+end
+
+function options.mortis_island()
+	local result = { option("default", Localize("loc_randomize")) }
+	for _, id in ipairs(settings.order.mortis_islands) do
+		local key = "mortis_island_desc_" .. id
+		local desc = mod:localize(key)
+		if desc == "<" .. key .. ">" then
+			desc = nil
+		end
+		result[#result + 1] = option(id, settings.loc.mortis_islands[id] or id, desc)
+	end
+	return result
+end
+
+function options.normal_side_mission()
+	return catalog("side_missions", settings.loc.side_missions, mod:localize("default_text_none"))
+end
+
+function options.normal_circumstance(current)
+	return catalog(
+		"circumstances",
+		settings.loc.circumstances,
+		mod:localize("default_text_none"),
+		settings.description.circumstances,
+		settings.lookup.circumstances_of_missions[current.normal_mission]
+	)
+end
+
+for _, page in ipairs({ "normal", "havoc" }) do
+	options[page .. "_mission_giver"] = function (current)
+		return catalog(
+			"mission_givers",
+			settings.loc.mission_givers,
+			mod:localize("default_text"),
+			nil,
+			settings.lookup.mission_givers_of_missions[current[page .. "_mission"]]
+		)
+	end
+end
+
+function options.havoc_faction()
+	local result = {}
+	for _, id in ipairs(settings.order.havoc_factions) do
+		result[#result + 1] = option(id, mod:localize("havoc_faction_" .. id))
+	end
+	return result
+end
+
+for _, spec in ipairs({
+	{ "havoc_circumstances", "havoc_circumstances" },
+	{ "havoc_theme_circumstance", "havoc_theme_circumstances" },
+	{ "havoc_difficulty_circumstance", "havoc_difficulty_circumstances" },
+}) do
+	options[spec[1]] = function ()
+		local result = spec[1] == "havoc_circumstances" and {}
+			or { option("default", mod:localize("default_text_none")) }
+		for _, id in ipairs(settings.order[spec[2]]) do
+			result[#result + 1] = option(
+				id,
+				settings.loc.havoc_circumstances[id] or settings.loc.circumstances[id] or id,
+				settings.description.havoc_circumstances[id] or settings.description.circumstances[id]
+			)
+		end
+		return result
+	end
+end
+
+function options.exp_daytime()
+	return {
+		option("default", mod:localize("default_text")),
+		option("dark", Localize(flags.theme_01.ui.display_string)),
+		option("dawn", Localize(flags.theme_02.ui.display_string)),
 	}
-	local allow_list = SoloPlaySettings.lookup.mission_givers_of_missions[current.normal_mission]
-	for _, mission_giver_name in ipairs(SoloPlaySettings.order.mission_givers) do
-		if not allow_list or allow_list[mission_giver_name] then
-			local option = {
-				ignore_localization = true,
-				display_name = SoloPlaySettings.loc.mission_givers[mission_giver_name],
-				id = mission_giver_name,
-				value = mission_giver_name,
-			}
-			options[#options+1] = option
+end
+
+function options.exp_store()
+	local catalog_items = mod.expedition_config and mod.expedition_config.STORE_CATALOG or {}
+	local pickups = require("scripts/settings/pickup/pickups").by_name
+	local result = {}
+	for _, spec in ipairs(catalog_items) do
+		local id = spec.id
+		local pickup = pickups[id]
+		if pickup or id == "health_station" then
+			local name = pickup and Localize(pickup.description) or Localize("loc_health_station")
+			result[#result + 1] = option(id, name, pickup and pickup.extra_description)
 		end
 	end
-	return options
+	return result
 end
 
-make_options.havoc_mission = function (current)
-	local options = {}
-	for _, mission_name in ipairs(SoloPlaySettings.order.havoc_missions) do
-		local option = {
-			ignore_localization = true,
-			display_name = SoloPlaySettings.loc.missions[mission_name],
-			id = mission_name,
-			value = mission_name,
-		}
-		options[#options+1] = option
+local function intel(prefix, entries)
+	local result = {}
+	for _, item in ipairs(entries) do
+		local key = "loc_expeditions_modifier_" .. prefix .. "_" .. item[2]
+		result[#result + 1] = option(item[1], Localize(key), key .. "_description")
 	end
-	return options
+	return result
 end
 
-make_options.havoc_faction = function (current)
-	local options = {}
-	for _, faction_name in ipairs(SoloPlaySettings.order.havoc_factions) do
-		local option = {
-			ignore_localization = true,
-			display_name = mod:localize("havoc_faction_" .. faction_name),
-			id = faction_name,
-			value = faction_name,
-		}
-		options[#options+1] = option
-	end
-	return options
+function options.exp_env()
+	return intel(
+		"environment",
+		{ { "tornado", "sand_vortex" }, { "storm", "lightning_storm" }, { "flies", "necro_flies" } }
+	)
 end
 
-make_options.havoc_mission_giver = function (current)
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text"),
-			id = "default",
-			value = "default",
-		},
-	}
-	local allow_list = SoloPlaySettings.lookup.mission_givers_of_missions[current.havoc_mission]
-	for _, mission_giver_name in ipairs(SoloPlaySettings.order.mission_givers) do
-		if not allow_list or allow_list[mission_giver_name] then
-			local option = {
-				ignore_localization = true,
-				display_name = SoloPlaySettings.loc.mission_givers[mission_giver_name],
-				id = mission_giver_name,
-				value = mission_giver_name,
-			}
-			options[#options+1] = option
-		end
-	end
-	return options
+function options.exp_heretic()
+	return intel(
+		"enemy",
+		{ { "dogs", "hunting_grounds" }, { "rotarm", "rotten_armour" }, { "blight", "blight_spreads" } }
+	)
 end
 
-local havoc_circumstance = function ()
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text_none"),
-			id = "default",
-			value = "default",
-		},
-	}
-	for _, circumstance_name in ipairs(SoloPlaySettings.order.havoc_circumstances) do
-		local option = {
-			ignore_localization = true,
-			display_name = havoc_circumstance_display_name(circumstance_name),
-			id = circumstance_name,
-			value = circumstance_name,
-		}
-		options[#options+1] = option
-	end
-	return options
-end
-
-make_options.havoc_circumstance1 = havoc_circumstance
-make_options.havoc_circumstance2 = havoc_circumstance
-
-make_options.havoc_theme_circumstance = function (current)
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text_none"),
-			id = "default",
-			value = "default",
-		},
-	}
-	for _, circumstance_name in ipairs(SoloPlaySettings.order.havoc_theme_circumstances) do
-		local option = {
-			ignore_localization = true,
-			display_name = havoc_circumstance_display_name(circumstance_name),
-			id = circumstance_name,
-			value = circumstance_name,
-		}
-		options[#options+1] = option
-	end
-	return options
-end
-
-make_options.havoc_difficulty_circumstance = function (current)
-	local options = {
-		{
-			ignore_localization = true,
-			display_name = mod:localize("default_text_none"),
-			id = "default",
-			value = "default",
-		},
-	}
-	for _, circumstance_name in ipairs(SoloPlaySettings.order.havoc_difficulty_circumstances) do
-		local option = {
-			ignore_localization = true,
-			display_name = havoc_circumstance_display_name(circumstance_name),
-			id = circumstance_name,
-			value = circumstance_name,
-		}
-		options[#options+1] = option
-	end
-	return options
-end
-
-return make_options
+return options

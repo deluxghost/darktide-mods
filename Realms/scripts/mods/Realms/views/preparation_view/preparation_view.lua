@@ -354,6 +354,18 @@ RealmsPreparationView._setup_input_legend = function (self)
 		callback(self, "cb_on_inventory_pressed"),
 		"right_alignment"
 	)
+	self._input_legend_element:add_entry(
+		"loc_realms_scroll_details",
+		"navigate_controller_right",
+		function ()
+			return not self._using_cursor_navigation
+				and not self._is_main_menu_open
+				and self._info_grid ~= nil
+				and (self._info_grid:scroll_length() or 0) > 0
+		end,
+		nil,
+		"right_alignment"
+	)
 end
 
 RealmsPreparationView._present_player_rows = function (self, force)

@@ -4,7 +4,7 @@
 
 enum { SA_IO_OPEN_FLAGS = 0 };
 
-static uint64_t sa_queue_failure(uint64_t type_hash, uint64_t name_hash, const char *message) {
+static uint32_t sa_queue_failure(uint64_t type_hash, uint64_t name_hash, const char *message) {
     sa_fail_resource(type_hash, name_hash, "%s", message);
     return 0;
 }
@@ -27,7 +27,7 @@ static size_t sa_request_extent(size_t extent, uint32_t offset, size_t size) {
     return end > extent ? end : extent;
 }
 
-uint64_t sa_queue_request_hook(void *worker, void *request) {
+uint32_t sa_queue_request_hook(void *worker, void *request) {
     const SaQueueReadShape *shape = &g_engine.queue_shape;
     const SaStreamRequestShape *stream_shape = &g_engine.stream_request_shape;
     uint8_t *request_bytes = (uint8_t *)request;
@@ -56,11 +56,17 @@ uint64_t sa_queue_request_hook(void *worker, void *request) {
     if (worker == NULL || request == NULL) {
         return original(worker, request);
     }
-    request_extent = sa_request_extent(0, shape->type_hash_offset, sizeof(type_hash));
-    request_extent = sa_request_extent(request_extent, shape->name_hash_offset, sizeof(name_hash));
-    if (!dtintutils_is_readable_range(request, request_extent)) {
+    if (!dtintutils_is_readable_range(request, g_engine.queue_request_size)) {
         return original(worker, request);
     }
+    uint32_t operation;
+    const void *bundle_context;
+    memcpy(&operation, request, sizeof(operation));
+    memcpy(&bundle_context, request_bytes + SA_BETA_REQUEST_CONTEXT, sizeof(bundle_context));
+    if (operation != 1 || bundle_context != NULL || request_bytes[SA_BETA_REQUEST_CANCELLED] != 0) {
+        return original(worker, request);
+    }
+    request_extent = 0;
     memcpy(&type_hash, request_bytes + shape->type_hash_offset, sizeof(type_hash));
     memcpy(&name_hash, request_bytes + shape->name_hash_offset, sizeof(name_hash));
     if (!sa_find_resource_data(
@@ -82,6 +88,7 @@ uint64_t sa_queue_request_hook(void *worker, void *request) {
             request_extent, stream_shape->location_offset, stream_shape->location_size);
     }
     if (!dtintutils_is_readable_range(worker, shape->io_loader_offset + sizeof(void *)) ||
+        !dtintutils_is_writable_range((uint8_t *)worker + shape->input_queue_offset, 0x20) ||
         !dtintutils_is_writable_range(request, request_extent)) {
         return sa_queue_failure(type_hash, name_hash, "resource loader request memory is unavailable");
     }

@@ -36,6 +36,10 @@ local circumstance_prefer_list = {
 	loc_circumstance_nurgle_manifestation_title = "heretical_disruption_01",
 	loc_circumstance_waves_of_specials_more_resistance_title = "waves_of_specials_more_resistance_01",
 	loc_havoc_enemies_corrupted_name = "mutator_havoc_enemies_corrupted",
+	loc_circumstance_stolen_rations_destroy_default_title = "rations_destroy",
+	loc_circumstance_stolen_rations_destroy_increased_resistance_title = "rations_destroy_more_res",
+	loc_circumstance_stolen_rations_destroy_waves_of_specials_title = "rations_destroy_waves_spec",
+	loc_circumstance_stolen_rations_destroy_hunting_grounds_title = "rations_destroy_hunt_grou",
 }
 local circumstance_format_group = {
 	high_flash_mission = "format_auric",
@@ -120,6 +124,7 @@ local settings = {
 	pacing_override = {},
 	loc = {
 		missions = {},
+		mortis_islands = {},
 		side_missions = {},
 		circumstances = {},
 		havoc_circumstances = {},
@@ -128,6 +133,7 @@ local settings = {
 	},
 	order = {
 		missions = {},
+		mortis_islands = {},
 		side_missions = {},
 		circumstances = {},
 		mission_givers = {},
@@ -141,6 +147,10 @@ local settings = {
 		},
 		havoc_modifiers = havoc_modifier_template.order,
 	},
+	description = {
+		circumstances = {},
+		havoc_circumstances = {},
+	},
 	lookup = {
 		-- use all circumstances if nil
 		circumstances_of_missions = {
@@ -153,11 +163,6 @@ local settings = {
 		havoc_modifiers_max_level = havoc_modifier_template.max_level,
 		havoc_circumstances = {}
 	},
-	custom_params_handlers = {
-		[MORTIS_TRIALS] = function (mission_name, params)
-			mod:set("_horde_selected_island", params)
-		end,
-	},
 	invalid_circumstances = {}
 }
 
@@ -169,15 +174,8 @@ local produce_mission_loc_entries = function (name, mission)
 	if string.starts_with(display, "<") then
 		display = name
 	end
-	if name == MORTIS_TRIALS then
-		for _, island_name in ipairs(HordesModeSettings.island_names) do
-			local sub_name = name .. "|" .. island_name
-			local sub_display = display .. " • " .. Localize(string.format("loc_horde_%s_name", island_name))
-			missions_loc_array[#missions_loc_array+1] = {
-				data = sub_name,
-				localized = sub_display,
-			}
-		end
+	if name == MORTIS_TRIALS or name == "exp_wastes" then
+		return
 	elseif name == TRAINING_GROUND then
 		display = " " .. Localize("loc_training_grounds_view_display_name") .. " • " .. Localize("loc_training_grounds_view_shooting_range_text")
 	end
@@ -226,6 +224,12 @@ for index, mission_loc in ipairs(missions_loc_array) do
 end
 for index, mission_loc in ipairs(havoc_missions_loc_array) do
 	settings.order.havoc_missions[index] = mission_loc.data
+end
+
+-- mortis trials
+for index, island in ipairs(HordesModeSettings.island_names) do
+	settings.order.mortis_islands[index] = island
+	settings.loc.mortis_islands[island] = Localize(string.format("loc_horde_%s_name", island))
 end
 
 -- side_missions
@@ -294,6 +298,10 @@ end
 local circumstance_property_map = {}
 local circumstance_reverse_map = {}
 for name, circumstance in pairs(CircumstanceTemplates) do
+	local havoc_ui = HavocSettings.ui_settings.circumstances[name]
+	local description = circumstance.ui and circumstance.ui.description
+	settings.description.circumstances[name] = description
+	settings.description.havoc_circumstances[name] = havoc_ui and havoc_ui.description or description
 	if circumstance.ui then
 		local deny = false
 		for _, deny_entry in ipairs(circumstance_denylist) do

@@ -70,8 +70,10 @@ Session.spawn = function (peer, vehicle_type, position, yaw, config)
 	end
 	config = config or Configuration.read(vehicle_type.id)
 	Configuration.validate(vehicle_type.id, config)
-	local v = vehicle_type.controller.create(Managers.world:world("level_world"), position, yaw)
+	local world = Managers.world:world("level_world")
+	local v = vehicle_type.controller.create(world, position, yaw)
 	v.type = vehicle_type
+	v.particle_group = Resources.particle_group(vehicle_type.id, world)
 	v.config = table.clone(config)
 	if vehicle_type.configure then
 		vehicle_type.configure(v)
@@ -418,8 +420,11 @@ local function read_local_input (v, occupant)
 		end
 	end
 	local actions = {}
-	for action, binding in pairs(v.type.actions) do
-		actions[action] = not blocked and not not input:get(binding)
+	for _, action in ipairs(occupant.seat.actions) do
+		if Occupants.action_owner(v, action) == occupant then
+			local binding = Occupants.action_binding(v, occupant, action)
+			actions[action] = not blocked and not not input:get(binding)
+		end
 	end
 	return {
 		seat = occupant.index,
@@ -442,11 +447,11 @@ local function send_local_input (v, occupant, input, transmit)
 	local sent = occupant.sent_edge_actions or {}
 	for action in pairs(edge_actions) do
 		-- Deliver both transitions between periodic samples, so a short tap is not lost.
-		transmit = transmit or input.actions[action] ~= (sent[action] == true)
+		transmit = transmit or (input.actions[action] == true) ~= (sent[action] == true)
 	end
 	if transmit and VehicleNetwork.send("input", "host", input) then
 		for action in pairs(edge_actions) do
-			sent[action] = input.actions[action]
+			sent[action] = input.actions[action] == true
 		end
 		occupant.sent_edge_actions = sent
 	end
@@ -624,6 +629,20 @@ Session.install = function ()
 		unloaded = function (type_id)
 			if VehicleNetwork.available() and not VehicleNetwork.is_host() then
 				VehicleNetwork.send("ready", "host", type_id, false)
+			end
+		end,
+		failed = function (type_id)
+			if Session.local_loading and Session.local_loading.type_id == type_id then
+				Session.local_loading = nil
+			end
+			local cancelled = {}
+			for peer, request in pairs(Session.pending_spawns) do
+				if request.type_id == type_id then
+					cancelled[#cancelled + 1] = peer
+				end
+			end
+			for _, peer in ipairs(cancelled) do
+				Session.cancel_pending_spawn(peer)
 			end
 		end,
 	})

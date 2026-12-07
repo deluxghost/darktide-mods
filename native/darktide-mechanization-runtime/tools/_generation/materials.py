@@ -166,10 +166,10 @@ def pinned(path, digest):
 
 
 def material_sections(data):
-    require(len(data) >= 48, 'Truncated v62 material')
+    require(len(data) >= 48, 'Truncated v68 material')
     version, param_off, param_len, shp, shn, auxp, auxn = unpack_from('<7I', data)
-    require(version == 62 and param_off == 28 and param_len >= 20 and u32(data, 28) == 0,
-            'Unexpected v62 material header or parameter layout')
+    require(version == 68 and param_off == 28 and param_len >= 20 and u32(data, 28) == 0,
+            'Unexpected v68 material header or parameter layout')
     p = param_off
     sections = []
     for off, n in ((param_off, param_len), (shp, shn), (auxp, auxn)):
@@ -186,7 +186,7 @@ def material_sections(data):
 
 def write_material(params, shader, aux):
     sh_off = 28 + len(params)
-    return pack('<7I', 62, 28, len(params), sh_off if shader else ABSENT, len(shader),
+    return pack('<7I', 68, 28, len(params), sh_off if shader else ABSENT, len(shader),
                 sh_off + len(shader) if aux else ABSENT, len(aux)) + params + shader + aux
 
 
@@ -211,16 +211,16 @@ def shader_layout(shader, name):
     require(len(shader) >= 48, 'Truncated embedded shader')
     version, ident, context, nctx, root, footer, key, nkey, attrs, nattrs, dev, size = unpack_from('<12I', shader)
     end = dev + size
-    require(version == 43 and ident == name >> 32 and context == 48 and nctx > 0 and nkey > 0 and
+    require(version == 45 and ident == name >> 32 and context == 48 and nctx > 0 and nkey > 0 and
             context + 8 * nctx <= root <= key < attrs < dev < end <= footer < len(shader) and
             key + 8 * nkey <= attrs and dev == aligned(attrs + nattrs, 4) and footer == aligned(end, 4) and
             not any(shader[attrs+nattrs:dev]) and not any(shader[end:footer]),
-            'Unexpected v43 shader layout, id, or padding')
+            'Unexpected v45 shader layout, id, or padding')
     return dev, end, footer
 
 
 def device_records(device, oodle):
-    """Rewrite v43 code envelopes and span; descriptors/reflection have no byte relocations."""
+    """Rewrite v45 code envelopes and span; descriptors/reflection have no byte relocations."""
     cursor = 0
     for m in KRAKEN.finditer(device):
         start = m.start()

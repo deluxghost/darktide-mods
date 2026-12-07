@@ -5,14 +5,19 @@ namespace goo {
 namespace {
 bool classify(std::string_view header, Program &program, std::string &error) {
     const bool thickness = header.find("outline_thickness;") != header.npos;
+    // Unrelated scene/VFX/weapon shaders may define an outline_thickness parameter.
+    // Real outline mask passes sample linear depth and do not bind scene lighting.
+    const bool outline_pass = thickness &&
+                              header.find("__tex_linear_depth") != header.npos &&
+                              header.find("global_environment_settings") == header.npos;
     const bool scanline = header.find("__BINDLESS_TEX2D_scanline_vertical;") != header.npos;
-    const bool outline = thickness && scanline && header.find("outline_color;") != header.npos;
-    const bool prop_outline = thickness && scanline && header.find("float3 color;") != header.npos;
-    const bool combat = thickness && header.find("__BINDLESS_TEX2D_warp_breakup;") != header.npos;
+    const bool outline = outline_pass && scanline && header.find("outline_color;") != header.npos;
+    const bool prop_outline = outline_pass && scanline && header.find("float3 color;") != header.npos;
+    const bool combat = outline_pass && header.find("__BINDLESS_TEX2D_warp_breakup;") != header.npos;
     const bool composite = header.find("outline_inner_params;") != header.npos;
     const unsigned candidates = unsigned(outline) + unsigned(combat) + unsigned(prop_outline) +
                                 unsigned(composite);
-    if (candidates > 1 || (thickness && !candidates)) {
+    if (candidates > 1 || (outline_pass && !candidates)) {
         error = "Ambiguous or unknown outline resource structure";
         return false;
     }

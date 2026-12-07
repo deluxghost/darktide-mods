@@ -72,7 +72,7 @@ Weapons.effect = function (v, event)
 	local position = Vector3(unpack(event.origin))
 	local rotation = Quaternion.from_yaw_pitch_roll(event.yaw, event.pitch, event.roll)
 	if event.weapon == "laser" then
-		Laser.effect(v.world, position, rotation, Vector3(unpack(event.endpoint)), event.hit, LASER_EFFECT)
+		Laser.effect(v.world, position, rotation, Vector3(unpack(event.endpoint)), event.hit, LASER_EFFECT, v.particle_group)
 		WwiseWorld.trigger_resource_event(v.wwise, "wwise/events/world/play_valkyrie_lascannon_near", v.source)
 	else
 		WwiseWorld.trigger_resource_event(v.wwise, "wwise/events/world/play_expeditions_attack_valkyrie_shoot", v.source)

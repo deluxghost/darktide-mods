@@ -24,7 +24,7 @@ return {
 	},
 	laser_capacity = 240,
 	laser_interval = 0.25,
-	laser_reload = 10,
+	laser_reload = 7,
 	laser_radius = 0.2,
 	laser_splash_radius = 1.5,
 	laser_splash_fraction = 0.4,
@@ -40,7 +40,7 @@ return {
 	},
 	rocket_capacity = 38,
 	rocket_interval = 0.75,
-	rocket_reload = 12,
+	rocket_reload = 10,
 	rocket_speed = 76,
 	rocket_radius = 8,
 	rocket_armor = {

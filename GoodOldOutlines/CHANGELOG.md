@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed for Patch 1.14
+
 ## 1.3.0
 
 - Added an outline opacity multiplier

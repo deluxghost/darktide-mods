@@ -1,5 +1,7 @@
 local mod = get_mod("Mechanization")
 local Collision = mod.load_module("physics/collision")
+local HitZone = require("scripts/utilities/attack/hit_zone")
+local Health = require("scripts/utilities/health")
 local View = {}
 
 local function character (unit)
@@ -34,24 +36,27 @@ View.pose = function (v, yaw, pitch)
 	return camera_position, rotation
 end
 
-View.target = function (v, yaw, pitch, range)
-	local position, rotation = View.pose(v, yaw, pitch)
-	local direction = Quaternion.forward(rotation)
+local function raycast_target (v, position, direction, range, min_distance)
+	local depth = math.max(min_distance, Vector3.dot(v.position:unbox() - position, direction))
+	local nearest = range + depth
+	local target = position + direction * nearest
 	local hits = PhysicsWorld.raycast(
-		World.physics_world(v.world), position, direction, range,
+		World.physics_world(v.world), position, direction, nearest,
 		"all", "collision_filter", "filter_player_character_shooting_raycast"
 	)
-	local nearest = range
-	local target = position + direction * nearest
 
 	for _, hit in ipairs(hits or {}) do
-		local unit = Actor.unit(hit[4])
+		local actor = hit[4]
+		local unit = Actor.unit(actor)
 		local occupant_hit = false
 		for _, occupant in pairs(v.occupants) do
 			occupant_hit = occupant_hit or occupant.unit == unit
 		end
-		if not Collision.contains_unit(v, unit) and not occupant_hit
-			and not (v.type.camera.ignore_characters and character(unit)) and hit[2] < nearest then
+		if hit[2] > min_distance and hit[2] < nearest
+			and not Collision.contains_unit(v, unit) and not occupant_hit
+			and HitZone.get_name(unit, actor) ~= "afro"
+			and Health.can_actor_collide_with_attack_type(unit, actor, "ranged")
+			and not (v.type.camera.ignore_characters and character(unit)) then
 			nearest = hit[2]
 			target = hit[1]
 		end
@@ -60,16 +65,25 @@ View.target = function (v, yaw, pitch, range)
 	return target
 end
 
+View.target = function (v, yaw, pitch, range, min_distance)
+	local position, rotation = View.pose(v, yaw, pitch)
+	return raycast_target(v, position, Quaternion.forward(rotation), range, min_distance or 0)
+end
+
 View.direction = function (v, yaw, pitch, pivot, range)
-	local target = View.target(v, yaw, pitch, range)
-	local _, rotation = View.pose(v, yaw, pitch)
+	local position, rotation = View.pose(v, yaw, pitch)
 	local forward = Quaternion.forward(rotation)
+	local min_distance = math.max(0, Vector3.dot(pivot - position, forward))
+	local target = raycast_target(v, position, forward, range, min_distance)
 	local direction = target - pivot
-	-- A camera obstruction behind the gun cannot represent a backward aiming intent.
 	if Vector3.dot(direction, forward) <= 0 then
 		return forward, rotation
 	end
 	return Vector3.normalize(direction), rotation
+end
+
+View.angles = function (direction)
+	return math.atan2(-direction.x, direction.y), math.asin(math.clamp(direction.z, -1, 1))
 end
 
 return View
