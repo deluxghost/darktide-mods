@@ -9,6 +9,7 @@ local MatchmakingConstants = require("scripts/settings/network/matchmaking_const
 local HOST_TYPES = MatchmakingConstants.HOST_TYPES
 
 local NETWORK_RPC_TRIGGER = "trigger_stratagem"
+local REALMS_COMPAT_TAG = "Stratagems 1.x"
 
 mod.state = mod.state or mod:persistent_table("state")
 mod:io_dofile("SoloPlayStratagems/scripts/mods/SoloPlayStratagems/airstrike")
@@ -47,6 +48,12 @@ mod.on_all_mods_loaded = function ()
 	mod.refresh_active_stratagems()
 
 	if realms then
+		local compat_set, compat_error = realms.set_compat_tag(mod, REALMS_COMPAT_TAG)
+
+		if not compat_set then
+			mod:error("Failed setting stratagem compatibility tag: %s", compat_error)
+		end
+
 		local registered, register_error = realms.network_register(mod, NETWORK_RPC_TRIGGER, function (sender_peer_id, name)
 			if not mod.is_server() or type(name) ~= "string" then
 				return

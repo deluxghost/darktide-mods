@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+
+- Supported Realms compatibility tag
+
 ## 1.2.0
 
 - Added WASD/Arrow keys selector
