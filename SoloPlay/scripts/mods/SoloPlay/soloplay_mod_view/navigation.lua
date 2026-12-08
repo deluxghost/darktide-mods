@@ -555,7 +555,11 @@ return function (View, settings, DifficultySelector)
 			if e and e.min_value ~= nil then
 				local step = e.step_size_value or 1
 				local cur_val = e.get_function(e)
-				local next_val = math.clamp(cur_val + delta * step, e.min_value, e.max_value)
+				local min_val, max_val = e.min_value, e.max_value
+				if e.clamp_bounds_function then
+					min_val, max_val = e.clamp_bounds_function(e)
+				end
+				local next_val = math.clamp(cur_val + delta * step, min_val, max_val)
 				if next_val ~= cur_val then
 					e.on_activated(next_val, e)
 					local norm = math.normalize_01(next_val, e.min_value, e.max_value)

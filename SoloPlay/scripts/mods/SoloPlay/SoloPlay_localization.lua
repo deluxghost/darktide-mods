@@ -490,6 +490,16 @@ local localization = {
 		ru = "Интервал и длительность сброса перегрева игроком: +%d%%",
 		["zh-tw"] = "玩家散熱時間與間隔 +%d%%",
 	},
+	havoc_modifier_grudge_marks_min = {
+		en = "Min Boss Blight Marks %d",
+		["zh-cn"] = "Boss 腐疫印记数量下限 %d",
+		["zh-tw"] = "Boss 瘟疫印記數量下限 %d",
+	},
+	havoc_modifier_grudge_marks_max = {
+		en = "Max Boss Blight Marks %d",
+		["zh-cn"] = "Boss 腐疫印记数量上限 %d",
+		["zh-tw"] = "Boss 瘟疫印記數量上限 %d",
+	},
 	havoc_modifier_positive_grenade_buff = {
 		en = "Player Grenade Amount +%d\nBrain Burst Peril -%d%%",
 		["zh-cn"] = "玩家手雷 +%d\n大脑爆裂危机值 -%d%%",

@@ -135,7 +135,7 @@ local view_settings = {
 	},
 	exp_sliders = {
 		exp_zones = { 1, 5, 3 },
-		exp_pois = { 0, 5, 4 },
+		exp_pois = { 0, 7, 4 },
 		exp_time = { 5, 30, 15 },
 		exp_bonus = { 0, 15, 5 },
 	},

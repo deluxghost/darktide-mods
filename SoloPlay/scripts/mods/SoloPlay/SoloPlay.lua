@@ -201,15 +201,33 @@ mod.gen_havoc_mission_context = function ()
 	-- Keep empty lists between semicolons; the native splitter drops empty fields but parses ":" as an empty list.
 	local chosen_circumstances = #chosen_circumstances_table > 0 and table.concat(chosen_circumstances_table, ":") or ":"
 
+	local virtual_modifiers = SoloPlaySettings.lookup.virtual_havoc_modifiers
 	local chosen_modifiers_table = {}
 	for modifier_name, max_level in pairs(SoloPlaySettings.lookup.havoc_modifiers_max_level) do
-		local modifier_id = NetworkLookup.havoc_modifiers[modifier_name]
-		local level = mod:get("havoc_modifier_" .. modifier_name)
-		if type(level) == "number" and level == level and level > 0 and level < math.huge and level == math.floor(level) then
-			chosen_modifiers_table[#chosen_modifiers_table + 1] = string.format("%d.%d", modifier_id, math.min(level, max_level))
+		if not virtual_modifiers[modifier_name] then
+			local modifier_id = NetworkLookup.havoc_modifiers[modifier_name]
+			local level = mod:get("havoc_modifier_" .. modifier_name)
+			if type(level) == "number" and level == level and level > 0 and level < math.huge and level == math.floor(level) then
+				chosen_modifiers_table[#chosen_modifiers_table + 1] = string.format("%d.%d", modifier_id, math.min(level, max_level))
+			end
 		end
 	end
 	local chosen_modifiers = #chosen_modifiers_table > 0 and table.concat(chosen_modifiers_table, ":") or ":"
+
+	local default_min_marks, default_max_marks = SoloPlaySettings.default_grudge_marks_for_rank(rank)
+	local max_marks_limit = SoloPlaySettings.lookup.havoc_modifiers_max_level.grudge_marks_max or 3
+	local function sanitize_grudge_marks(key, fallback)
+		local raw = mod:get(key)
+		if type(raw) == "number" and raw == raw and raw >= 0 and raw < math.huge and raw == math.floor(raw) then
+			return math.min(raw, max_marks_limit)
+		end
+		return fallback
+	end
+	local grudge_marks_max = sanitize_grudge_marks("havoc_modifier_grudge_marks_max", default_max_marks)
+	local grudge_marks_min = math.min(
+		sanitize_grudge_marks("havoc_modifier_grudge_marks_min", default_min_marks),
+		grudge_marks_max
+	)
 
 	local data = string.format("%s;%d;%s;%s;%s;%s;%s;%s", mission, rank, theme, faction, chosen_circumstances, chosen_modifiers, challenge, resistance)
 
@@ -219,6 +237,10 @@ mod.gen_havoc_mission_context = function ()
 		resistance = resistance,
 		mission_giver_vo_override = _mission_giver_vo_override(mission, mod:get("havoc_mission_giver")),
 		havoc_data = data,
+		soloplay_grudge_marks = {
+			min = grudge_marks_min,
+			max = grudge_marks_max,
+		},
 	}
 	return mission_context
 end

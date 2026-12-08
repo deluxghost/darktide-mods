@@ -161,8 +161,10 @@ local settings = {
 		theme_of_circumstances = {},
 		theme_circumstances_of_havoc_missions = {},
 		havoc_modifiers_max_level = havoc_modifier_template.max_level,
+		virtual_havoc_modifiers = havoc_modifier_template.virtual,
 		havoc_circumstances = {}
 	},
+	default_grudge_marks_for_rank = havoc_modifier_template.default_grudge_marks_for_rank,
 	invalid_circumstances = {}
 }
 

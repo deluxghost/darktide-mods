@@ -3,7 +3,15 @@ local HavocSettings = require("scripts/settings/havoc_settings")
 local HavocModifierConfig = require("scripts/settings/havoc/havoc_modifier_config")
 local BuffTemplates = require("scripts/settings/buff/buff_templates")
 local BuffSettings = require("scripts/settings/buff/buff_settings")
+local GrudgeMarksSettings = require("scripts/settings/boss/grudge_marks/grudge_marks_settings")
+local GrudgeMarksConfigs = require("scripts/settings/boss/grudge_marks/grudge_marks_configs")
+local GrudgeMarksUtils = require("scripts/settings/boss/grudge_marks/grudge_marks_utils")
 local buff_stat_buffs = BuffSettings.stat_buffs
+local MAX_GRUDGE_MARKS = GrudgeMarksSettings.rules.restrictions.max_grudge_marks_applied or 3
+local GRUDGE_MARKS_MODIFIERS = {
+	"grudge_marks_min",
+	"grudge_marks_max",
+}
 
 mod.sort_function_localized = function (a, b)
 	return a.localized < b.localized
@@ -151,7 +159,22 @@ local havoc_modifier_template = {
 	loc = {},
 	order = {},
 	max_level = {},
+	virtual = {
+		grudge_marks_min = true,
+		grudge_marks_max = true,
+	},
 }
+
+function havoc_modifier_template.default_grudge_marks_for_rank(rank)
+	local config_key = type(rank) == "number" and GrudgeMarksUtils.get_config_key("havoc", rank) or nil
+	local config = config_key and GrudgeMarksConfigs[config_key]
+	if not config then
+		return 0, 0
+	end
+	local max_marks = math.clamp(config.max_num_grudge_marks or 0, 0, MAX_GRUDGE_MARKS)
+	local min_marks = math.clamp(config.min_num_grudge_marks or 0, 0, max_marks)
+	return min_marks, max_marks
+end
 
 -- order pre-process
 local modifier_used = {}
@@ -257,6 +280,15 @@ for _, modifier_loc in ipairs(modifiers_loc_array) do
 end
 for _, modifier_loc in ipairs(positive_modifiers_loc_array) do
 	havoc_modifier_template.order[#havoc_modifier_template.order+1] = modifier_loc.data
+end
+for _, modifier_name in ipairs(GRUDGE_MARKS_MODIFIERS) do
+	havoc_modifier_template.max_level[modifier_name] = MAX_GRUDGE_MARKS
+	havoc_modifier_template.loc[modifier_name] = {}
+	local loc_key = "havoc_modifier_" .. modifier_name
+	for level = 0, MAX_GRUDGE_MARKS do
+		havoc_modifier_template.loc[modifier_name][level] = mod:localize(loc_key, level)
+	end
+	havoc_modifier_template.order[#havoc_modifier_template.order+1] = modifier_name
 end
 
 return havoc_modifier_template

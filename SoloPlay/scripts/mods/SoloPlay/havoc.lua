@@ -1,6 +1,10 @@
 local mod = get_mod("SoloPlay")
 local HavocSettings = require("scripts/settings/havoc_settings")
 local HavocModifierConfig = require("scripts/settings/havoc/havoc_modifier_config")
+local GrudgeMarksSettings = require("scripts/settings/boss/grudge_marks/grudge_marks_settings")
+local GrudgeMarksUtils = require("scripts/settings/boss/grudge_marks/grudge_marks_utils")
+local PacingManager = require("scripts/managers/pacing/pacing_manager")
+local PromiseContainer = require("scripts/utilities/ui/promise_container")
 
 local SEED = 2023062419930608
 
@@ -76,3 +80,65 @@ mod.gen_havoc_data = function (havoc_rank)
 
 	return data
 end
+
+-- apply SoloPlay havoc grudge mark min/max overrides without altering the mark pool
+local function _soloplay_grudge_marks_override()
+	if not mod.has_local_gameplay_authority() then
+		return nil
+	end
+	local mechanism = Managers.mechanism and Managers.mechanism:current_mechanism()
+	local context = mechanism and mechanism._context
+	local override = context and context.soloplay_grudge_marks
+	if type(override) == "table" and not context.server_channel and not mechanism._is_owner_mission_server then
+		return override
+	end
+	return nil
+end
+
+local function _apply_grudge_marks_bounds(config, override)
+	local max_limit = GrudgeMarksSettings.rules.restrictions.max_grudge_marks_applied or 3
+	local max_marks = math.clamp(override.max or 0, 0, max_limit)
+	local min_marks = math.clamp(override.min or 0, 0, max_marks)
+	local patched = config and table.clone_instance(config) or {
+		sets = {
+			GrudgeMarksSettings.rules.set.default,
+		},
+	}
+	patched.min_num_grudge_marks = min_marks
+	patched.max_num_grudge_marks = max_marks
+	patched.num_grudge_marks_by_difficulty = nil
+	return patched
+end
+
+mod:hook_safe(PacingManager, "_init_grudge_marks", function (self)
+	if not self._is_server then
+		return
+	end
+	local override = _soloplay_grudge_marks_override()
+	if not override then
+		return
+	end
+	self._grudge_marks_config = _apply_grudge_marks_bounds(self._grudge_marks_config, override)
+	if
+		(override.max or 0) > 0
+		and GrudgeMarksSettings.rules.fetch_backend_settings
+		and not self._grudge_marks_backend_promise
+	then
+		local fallback_key = GrudgeMarksUtils.get_config_key("havoc", 40)
+		if fallback_key then
+			self._promise_container = self._promise_container or PromiseContainer:new()
+			self._grudge_marks_backend_promise = self:fetch_grudge_marks_template(fallback_key)
+		end
+	end
+end)
+
+mod:hook_safe(PacingManager, "_poll_grudge_marks_backend_promise", function (self)
+	if not self._grudge_marks_backend_config then
+		return
+	end
+	local override = _soloplay_grudge_marks_override()
+	if not override then
+		return
+	end
+	self._grudge_marks_backend_config = _apply_grudge_marks_bounds(self._grudge_marks_backend_config, override)
+end)

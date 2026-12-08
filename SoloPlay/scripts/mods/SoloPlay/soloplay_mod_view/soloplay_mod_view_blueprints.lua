@@ -11,6 +11,20 @@ local SLIDER_THUMB_SIZE = 38
 local MODIFIER_PROMPT_WIDTH = 40
 local MODIFIER_VALUE_RIGHT = view_settings.slider_size[1] - view_settings.slider_setting_width - 6
 
+local function clamp_normalized_slider_value(entry, slider_value)
+	if not entry or not entry.clamp_bounds_function or slider_value == nil then
+		return slider_value
+	end
+	local min_value, max_value = entry.min_value, entry.max_value
+	if min_value == nil or max_value == nil or max_value <= min_value then
+		return slider_value
+	end
+	local allowed_min, allowed_max = entry.clamp_bounds_function(entry)
+	local norm_min = math.normalize_01(allowed_min or min_value, min_value, max_value)
+	local norm_max = math.normalize_01(allowed_max or max_value, min_value, max_value)
+	return math.clamp(slider_value, norm_min, norm_max)
+end
+
 local modifier_slider_template = table.clone(
 	SliderPassTemplates.settings_value_slider(
 		view_settings.slider_size[1],
@@ -19,7 +33,8 @@ local modifier_slider_template = table.clone(
 		true
 	)
 )
-for _, pass in ipairs(modifier_slider_template) do
+local track_hotspot_index
+for index, pass in ipairs(modifier_slider_template) do
 	if pass.value_id == "text" then
 		pass.style.font_size = 18
 		pass.style.offset[1] = 15
@@ -31,7 +46,21 @@ for _, pass in ipairs(modifier_slider_template) do
 		pass.style.text_horizontal_alignment = "right"
 		pass.style.size = { MODIFIER_PROMPT_WIDTH, view_settings.slider_size[2] }
 		pass.style.offset = { MODIFIER_VALUE_RIGHT - MODIFIER_PROMPT_WIDTH - 24, 0, 10 }
+	elseif pass.style_id == "track_hotspot" then
+		track_hotspot_index = index
 	end
+end
+if track_hotspot_index then
+	-- Clamp before track_hotspot computes thumb offset so the handle stops cleanly at bounds without 1-frame overshoot.
+	table.insert(modifier_slider_template, track_hotspot_index, {
+		pass_type = "logic",
+		value = function (pass, renderer, style, content, position, size)
+			local entry = content.entry
+			if entry and entry.clamp_bounds_function and content.slider_value ~= nil then
+				content.slider_value = clamp_normalized_slider_value(entry, content.slider_value)
+			end
+		end,
+	})
 end
 modifier_slider_template[#modifier_slider_template + 1] = {
 	style_id = "setting_indicator",
@@ -127,6 +156,10 @@ local slider_update_function = function (parent, widget, input_service, dt, t)
 		content.drag_active = nil
 		content.input_offset = nil
 		content.scroll_add = nil
+	end
+
+	if entry.clamp_bounds_function and content.slider_value ~= nil then
+		content.slider_value = clamp_normalized_slider_value(entry, content.slider_value)
 	end
 
 	if drag_active or focused then

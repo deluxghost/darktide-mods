@@ -1,6 +1,6 @@
 local mod = get_mod("SoloPlay")
 local Promise = require("scripts/foundation/utilities/promise")
-local Havoc = require("scripts/utilities/havoc")
+local HavocModifierConfig = require("scripts/settings/havoc/havoc_modifier_config")
 local CircumstanceTemplates = require("scripts/settings/circumstance/circumstance_templates")
 local UIWidget = require("scripts/managers/ui/ui_widget")
 local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
@@ -95,6 +95,14 @@ SoloPlayModView.on_enter = function (self)
 	for modifier_name in pairs(SoloPlaySettings.lookup.havoc_modifiers_max_level) do
 		self._current_modifier[modifier_name] = self:_load_modifier_selection(modifier_name)
 	end
+	if
+		self._current_modifier.grudge_marks_min ~= nil
+		and self._current_modifier.grudge_marks_max ~= nil
+		and self._current_modifier.grudge_marks_min > self._current_modifier.grudge_marks_max
+	then
+		self._current_modifier.grudge_marks_min = self._current_modifier.grudge_marks_max
+		mod:set("havoc_modifier_grudge_marks_min", self._current_modifier.grudge_marks_min)
+	end
 	self:_setup_modifier_grid()
 
 	self._widgets_by_name.havoc_modifier_lock.content.hotspot.pressed_callback =
@@ -171,7 +179,12 @@ SoloPlayModView._load_modifier_selection = function (self, modifier_name)
 	local max = SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name]
 	local value = raw
 	if type(value) ~= "number" or value ~= value or value < 0 or value >= math.huge or value ~= math.floor(value) then
-		value = 0
+		if modifier_name == "grudge_marks_min" or modifier_name == "grudge_marks_max" then
+			local default_min, default_max = SoloPlaySettings.default_grudge_marks_for_rank(self._current_havoc_difficulty)
+			value = modifier_name == "grudge_marks_min" and default_min or default_max
+		else
+			value = 0
+		end
 	elseif value > max then
 		value = max
 	end
@@ -197,8 +210,7 @@ SoloPlayModView._setup_havoc_difficulty = function (self)
 		mod:set("havoc_difficulty", self._current_havoc_difficulty)
 	end
 	if previous_havoc_diffculty == nil then
-		local clamped = math.min(self._current_havoc_difficulty, view_settings.havoc_max_level)
-		self:_apply_modifiers(Havoc.parse_data(Havoc.generate_havoc_data(clamped)).modifiers)
+		self:_apply_rank_modifiers(self._current_havoc_difficulty, true)
 	end
 
 	local widget_definition = UIWidget.create_definition(
@@ -226,7 +238,12 @@ SoloPlayModView._setup_havoc_difficulty = function (self)
 			return value
 		end,
 		on_drag_value = function (value, entry)
-			self:_setup_havoc_badge(value)
+			if self._badge_rank ~= value then
+				self:_setup_havoc_badge(value)
+				if not self._modifier_customizable then
+					self:_apply_rank_modifiers(value, false)
+				end
+			end
 		end,
 		on_activated = function (value, entry)
 			self._current_havoc_difficulty = value
@@ -337,26 +354,45 @@ SoloPlayModView._setup_modifier_grid = function (self)
 	local layout = {}
 
 	for _, modifier_name in ipairs(SoloPlaySettings.order.havoc_modifiers) do
+		local max_level = SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name] or 5
+		local clamp_bounds_function
+		if modifier_name == "grudge_marks_min" then
+			clamp_bounds_function = function ()
+				return 0, self._current_modifier.grudge_marks_max or max_level
+			end
+		elseif modifier_name == "grudge_marks_max" then
+			clamp_bounds_function = function ()
+				return self._current_modifier.grudge_marks_min or 0, max_level
+			end
+		end
 		layout[#layout + 1] = {
 			widget_type = "modifier_slider",
 			modifier_name = modifier_name,
 			display_name = "",
 			step_size_value = 1,
 			min_value = 0,
-			max_value = SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name] or 5,
+			max_value = max_level,
 			default_value = 1,
+			clamp_bounds_function = clamp_bounds_function,
 			explode_function = function (normalized_value)
-				local step_size, min_value, max_value =
-					1, 0, SoloPlaySettings.lookup.havoc_modifiers_max_level[modifier_name] or 5
+				local step_size, min_value, max_value = 1, 0, max_level
 				local value_range = max_value - min_value
 				local exploded_value = min_value + normalized_value * value_range
 				exploded_value = math.round(exploded_value / step_size) * step_size
+				if clamp_bounds_function then
+					local allowed_min, allowed_max = clamp_bounds_function()
+					exploded_value = math.clamp(exploded_value, allowed_min, allowed_max)
+				end
 				return exploded_value
 			end,
 			format_value_function = function (value)
 				return value
 			end,
 			on_activated = function (value, entry)
+				if clamp_bounds_function then
+					local allowed_min, allowed_max = clamp_bounds_function()
+					value = math.clamp(value, allowed_min, allowed_max)
+				end
 				self._current_modifier[modifier_name] = value
 				mod:set("havoc_modifier_" .. modifier_name, value)
 			end,
@@ -508,10 +544,29 @@ SoloPlayModView._refresh_havoc_conditions_preview = function (self)
 	self._havoc_conditions_grid:present_grid_layout(layout, blueprints)
 end
 
+SoloPlayModView._apply_rank_modifiers = function (self, rank, persist)
+	local clamped = math.clamp(rank, 1, #HavocModifierConfig)
+	local rank_modifiers = HavocModifierConfig[clamped] or {}
+	local default_min, default_max = SoloPlaySettings.default_grudge_marks_for_rank(rank)
+	for modifier_name in pairs(SoloPlaySettings.lookup.havoc_modifiers_max_level) do
+		local level
+		if modifier_name == "grudge_marks_min" then
+			level = default_min
+		elseif modifier_name == "grudge_marks_max" then
+			level = default_max
+		else
+			level = rank_modifiers[modifier_name] or 0
+		end
+		self._current_modifier[modifier_name] = level
+		if persist then
+			mod:set("havoc_modifier_" .. modifier_name, level)
+		end
+	end
+end
+
 SoloPlayModView._refresh_modifiers = function (self)
 	if not self._modifier_customizable then
-		local clamped = math.min(self._current_havoc_difficulty, view_settings.havoc_max_level)
-		self:_apply_modifiers(Havoc.parse_data(Havoc.generate_havoc_data(clamped)).modifiers)
+		self:_apply_rank_modifiers(self._current_havoc_difficulty, true)
 	end
 end
 
@@ -520,6 +575,15 @@ SoloPlayModView._apply_modifiers = function (self, modifier_data)
 	local data_map = {}
 	for _, data in ipairs(modifier_data) do
 		data_map[data.name] = data.level
+	end
+	if data_map.grudge_marks_min == nil or data_map.grudge_marks_max == nil then
+		local default_min, default_max = SoloPlaySettings.default_grudge_marks_for_rank(self._current_havoc_difficulty)
+		if data_map.grudge_marks_max == nil then
+			data_map.grudge_marks_max = default_max
+		end
+		if data_map.grudge_marks_min == nil then
+			data_map.grudge_marks_min = math.min(default_min, data_map.grudge_marks_max)
+		end
 	end
 	for modifier_name in pairs(SoloPlaySettings.lookup.havoc_modifiers_max_level) do
 		local level = data_map[modifier_name] or 0
