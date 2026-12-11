@@ -32,21 +32,16 @@ def add_outline_layers(output):
     assert struct.unpack_from("<I", data, 16)[0] == 1 and data[33] == 1
     assert struct.unpack_from("<I", data, 34)[0] == 0, "Expected an inline unit"
     assert struct.unpack_from("<I", data, 29)[0] == len(data) - 38
-    assert struct.unpack_from("<I", data, 38)[0] == 115, "Expected UNIT v115"
-    assert data[-28:-12] == bytes(16), "Expected an empty material-layer table"
+    assert struct.unpack_from("<I", data, 38)[0] == 118, "Expected UNIT v118"
+    assert data[-32:-16] == bytes(16), "Expected an empty material-layer table"
     entries = b"".join(struct.pack("<IQI", name, material, 0) for name, material in OUTLINE_LAYERS)
-    data[-24:-20] = struct.pack("<I", len(OUTLINE_LAYERS)) + entries
+    data[-28:-24] = struct.pack("<I", len(OUTLINE_LAYERS)) + entries
     struct.pack_into("<I", data, 29, len(data) - 38)
     path.write_bytes(data)
-    resource["file"]["size"] = len(data)
-    resource["file"]["crc32"] = "%08x" % zlib.crc32(data)
-    for artifact in manifest["artifacts"]:
-        if artifact["path"] == resource["file"]["path"]:
-            artifact["size"] = len(data)
+    external = manifest.setdefault("external_resources", [])
     for _, material in OUTLINE_LAYERS:
         key = {"type": "material", "name": "#ID[%016x]" % material}
-        resource["dependencies"].append(key)
-        manifest["external_resources"].append({"key": key, "package_member": True})
+        external.append({"key": key, "package_member": True})
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 
@@ -194,10 +189,15 @@ def build_explosion(source, generated, retail):
 def publish(output, destination):
     manifest = json.loads((output / "build.json").read_text())
     destination.mkdir(parents=True, exist_ok=True)
-    for artifact in manifest["artifacts"]:
-        path = destination / artifact["path"]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(output / artifact["path"], path)
+    for resource in manifest["resources"]:
+        rel_paths = [resource["file"]["path"]]
+        stream = resource.get("stream")
+        if stream and stream.get("file"):
+            rel_paths.append(stream["file"]["path"])
+        for rel in rel_paths:
+            path = destination / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(output / rel, path)
     shutil.copy2(output / "build.json", destination / "build.json")
 
 

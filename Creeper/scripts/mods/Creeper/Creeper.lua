@@ -96,7 +96,7 @@ end
 local function acquire()
 	if package_manager == Managers.package and next(tickets) then return end
 	custom_assets = assert(get_mod("CustomAssets"), "Creeper requires Custom Assets")
-	assert(custom_assets.is_api_compatible(1), "Creeper requires Custom Assets API 1")
+	assert(custom_assets.is_api_compatible(2), "Creeper requires Custom Assets API 2")
 	package_manager = Managers.package
 	for name, definition in pairs(ASSETS) do
 		local ticket, err = custom_assets.acquire(mod, "Creeper:" .. definition.id, function(_, asset, load_error)

@@ -31,7 +31,7 @@ def build_parent(source, generated, retail, output, compiler, env):
                     "--asset-path", "content/mods/creeper/particles/removed_prime", "--no-physics"], check=True, env=env)
 
     data = bytearray((retail / (RETAIL_UNIT + ".unit")).read_bytes())
-    assert struct.unpack_from("<I", data, 38)[0] == 115
+    assert struct.unpack_from("<I", data, 38)[0] == 118
     assert struct.unpack_from("<I", data, 29)[0] == len(data) - 38
     assert struct.unpack_from("<Q", data, 8)[0] == resource_id(RETAIL_UNIT)
     assert len(RETAIL_PRIME) == len(REMOVED_PRIME)
@@ -50,9 +50,6 @@ def build_parent(source, generated, retail, output, compiler, env):
                 for item in members if item["ext"] != "unit" and item["name_hash"] != "%016x" % resource_id(RETAIL_PRIME)]
     parent_key = {"type": "unit", "name": PARENT_UNIT}
     manifest["roots"] = [parent_key]
-    manifest["resources"].append({"key": parent_key, "file": {
-        "path": "parent.unit", "size": len(data), "crc32": "%08x" % zlib.crc32(data),
-    }, "dependencies": [removed_key] + external})
-    manifest["artifacts"].append({"resource": parent_key, "path": "parent.unit", "role": "primary", "size": len(data)})
+    manifest["resources"].append({"key": parent_key, "file": {"path": "parent.unit"}})
     manifest["external_resources"] = [{"key": key, "package_member": True} for key in external]
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
