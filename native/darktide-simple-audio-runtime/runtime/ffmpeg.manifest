@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity type="win32" name="SimpleAudio.FFmpeg" version="1.0.0.0" processorArchitecture="amd64"/>
+  <file name="avutil-60.dll"/>
+  <file name="swresample-6.dll"/>
+  <file name="swscale-9.dll"/>
+  <file name="avcodec-62.dll"/>
+  <file name="avformat-62.dll"/>
+  <file name="avfilter-11.dll"/>
+</assembly>

@@ -1,5 +1,7 @@
 #include <winver.h>
 
+101 24 "ffmpeg.manifest"
+
 1 VERSIONINFO
 FILEVERSION 1,0,1,0
 PRODUCTVERSION 1,0,1,0

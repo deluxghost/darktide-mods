@@ -37,9 +37,11 @@ static void sa_windows_error(char* buffer, int buffer_size, const char* action) 
 	sa_set_error(buffer, buffer_size, message);
 }
 
+#define SA_FFMPEG_MANIFEST_RESOURCE_ID 101
+
 static void sa_marker(void) {}
 
-static int sa_module_directory(wchar_t* buffer, DWORD buffer_count, char* error, int error_size) {
+static int sa_module_info(HMODULE* out_module, wchar_t* buffer, DWORD buffer_count, char* error, int error_size) {
 	HMODULE module = NULL;
 
 	if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)(void*)&sa_marker, &module)) {
@@ -60,30 +62,108 @@ static int sa_module_directory(wchar_t* buffer, DWORD buffer_count, char* error,
 	}
 
 	*last_slash = L'\0';
+	*out_module = module;
 	return 1;
 }
 
-static HMODULE sa_load_library_from_runtime_dir(const wchar_t* directory, const wchar_t* name, char* error, int error_size) {
-	wchar_t path[MAX_PATH];
-	int written = swprintf(path, MAX_PATH, L"%ls\\%ls", directory, name);
+static HANDLE sa_create_ffmpeg_actctx(HMODULE module, const wchar_t* directory) {
+	ACTCTXW actctx;
+	ZeroMemory(&actctx, sizeof(actctx));
+	actctx.cbSize = sizeof(actctx);
+	actctx.dwFlags = ACTCTX_FLAG_HMODULE_VALID | ACTCTX_FLAG_RESOURCE_NAME_VALID | ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID;
+	actctx.hModule = module;
+	actctx.lpResourceName = MAKEINTRESOURCEW(SA_FFMPEG_MANIFEST_RESOURCE_ID);
+	actctx.lpAssemblyDirectory = directory;
+	return CreateActCtxW(&actctx);
+}
 
-	if (written <= 0 || written >= MAX_PATH) {
-		sa_set_error(error, error_size, "FFmpeg DLL path is too long");
-		return NULL;
+static void sa_unload_ffmpeg_libraries(void) {
+	HMODULE* modules[] = {
+		&sa_ffmpeg.avfilter,
+		&sa_ffmpeg.avformat,
+		&sa_ffmpeg.avcodec,
+		&sa_ffmpeg.swscale,
+		&sa_ffmpeg.swresample,
+		&sa_ffmpeg.avutil,
+	};
+
+	for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); i++) {
+		if (*modules[i] != NULL) {
+			FreeLibrary(*modules[i]);
+			*modules[i] = NULL;
+		}
+	}
+}
+
+static HMODULE sa_load_library_from_runtime_dir(const wchar_t* directory, const wchar_t* name, int use_actctx, char* error, int error_size) {
+	HMODULE library = NULL;
+
+	if (use_actctx) {
+		library = LoadLibraryW(name);
+	} else {
+		wchar_t path[MAX_PATH];
+		int written = swprintf(path, MAX_PATH, L"%ls\\%ls", directory, name);
+
+		if (written <= 0 || written >= MAX_PATH) {
+			sa_set_error(error, error_size, "FFmpeg DLL path is too long");
+			return NULL;
+		}
+
+		library = LoadLibraryW(path);
 	}
 
-	HMODULE library = LoadLibraryW(path);
 	if (library == NULL) {
+		DWORD last_error = GetLastError();
 		char name_utf8[128];
 		WideCharToMultiByte(CP_UTF8, 0, name, -1, name_utf8, sizeof(name_utf8), NULL, NULL);
 
 		char message[256];
-		snprintf(message, sizeof(message), "Failed to load %s from runtime directory: Windows error %lu", name_utf8, GetLastError());
+		snprintf(message, sizeof(message), "Failed to load %s from runtime directory: Windows error %lu", name_utf8, last_error);
 		sa_set_error(error, error_size, message);
 		return NULL;
 	}
 
 	return library;
+}
+
+static int sa_load_ffmpeg_libraries(const wchar_t* directory, int use_actctx, char* error, int error_size) {
+	sa_ffmpeg.avutil = sa_load_library_from_runtime_dir(directory, L"avutil-60.dll", use_actctx, error, error_size);
+	if (sa_ffmpeg.avutil == NULL) {
+		sa_unload_ffmpeg_libraries();
+		return 0;
+	}
+
+	sa_ffmpeg.swresample = sa_load_library_from_runtime_dir(directory, L"swresample-6.dll", use_actctx, error, error_size);
+	if (sa_ffmpeg.swresample == NULL) {
+		sa_unload_ffmpeg_libraries();
+		return 0;
+	}
+
+	sa_ffmpeg.swscale = sa_load_library_from_runtime_dir(directory, L"swscale-9.dll", use_actctx, error, error_size);
+	if (sa_ffmpeg.swscale == NULL) {
+		sa_unload_ffmpeg_libraries();
+		return 0;
+	}
+
+	sa_ffmpeg.avcodec = sa_load_library_from_runtime_dir(directory, L"avcodec-62.dll", use_actctx, error, error_size);
+	if (sa_ffmpeg.avcodec == NULL) {
+		sa_unload_ffmpeg_libraries();
+		return 0;
+	}
+
+	sa_ffmpeg.avformat = sa_load_library_from_runtime_dir(directory, L"avformat-62.dll", use_actctx, error, error_size);
+	if (sa_ffmpeg.avformat == NULL) {
+		sa_unload_ffmpeg_libraries();
+		return 0;
+	}
+
+	sa_ffmpeg.avfilter = sa_load_library_from_runtime_dir(directory, L"avfilter-11.dll", use_actctx, error, error_size);
+	if (sa_ffmpeg.avfilter == NULL) {
+		sa_unload_ffmpeg_libraries();
+		return 0;
+	}
+
+	return 1;
 }
 
 static FARPROC sa_symbol(HMODULE library, const char* name, char* error, int error_size) {
@@ -108,38 +188,24 @@ int sa_ffmpeg_initialize(char* error, int error_size) {
 		return 1;
 	}
 
+	HMODULE module = NULL;
 	wchar_t directory[MAX_PATH];
-	if (!sa_module_directory(directory, MAX_PATH, error, error_size)) {
+	if (!sa_module_info(&module, directory, MAX_PATH, error, error_size)) {
 		return 0;
 	}
 
-	sa_ffmpeg.avutil = sa_load_library_from_runtime_dir(directory, L"avutil-60.dll", error, error_size);
-	if (sa_ffmpeg.avutil == NULL) {
-		return 0;
+	int loaded = 0;
+	HANDLE actctx = sa_create_ffmpeg_actctx(module, directory);
+	if (actctx != INVALID_HANDLE_VALUE) {
+		ULONG_PTR cookie = 0;
+		if (ActivateActCtx(actctx, &cookie)) {
+			loaded = sa_load_ffmpeg_libraries(directory, 1, error, error_size);
+			DeactivateActCtx(0, cookie);
+		}
+		ReleaseActCtx(actctx);
 	}
 
-	sa_ffmpeg.swresample = sa_load_library_from_runtime_dir(directory, L"swresample-6.dll", error, error_size);
-	if (sa_ffmpeg.swresample == NULL) {
-		return 0;
-	}
-
-	sa_ffmpeg.swscale = sa_load_library_from_runtime_dir(directory, L"swscale-9.dll", error, error_size);
-	if (sa_ffmpeg.swscale == NULL) {
-		return 0;
-	}
-
-	sa_ffmpeg.avcodec = sa_load_library_from_runtime_dir(directory, L"avcodec-62.dll", error, error_size);
-	if (sa_ffmpeg.avcodec == NULL) {
-		return 0;
-	}
-
-	sa_ffmpeg.avformat = sa_load_library_from_runtime_dir(directory, L"avformat-62.dll", error, error_size);
-	if (sa_ffmpeg.avformat == NULL) {
-		return 0;
-	}
-
-	sa_ffmpeg.avfilter = sa_load_library_from_runtime_dir(directory, L"avfilter-11.dll", error, error_size);
-	if (sa_ffmpeg.avfilter == NULL) {
+	if (!loaded && !sa_load_ffmpeg_libraries(directory, 0, error, error_size)) {
 		return 0;
 	}
 
