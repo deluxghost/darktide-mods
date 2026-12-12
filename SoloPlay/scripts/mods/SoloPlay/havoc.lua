@@ -133,12 +133,15 @@ mod:hook_safe(PacingManager, "_init_grudge_marks", function (self)
 end)
 
 mod:hook_safe(PacingManager, "_poll_grudge_marks_backend_promise", function (self)
-	if not self._grudge_marks_backend_config then
+	local backend_config = self._grudge_marks_backend_config
+	if not backend_config or backend_config == self._soloplay_patched_grudge_marks_backend_config then
 		return
 	end
 	local override = _soloplay_grudge_marks_override()
 	if not override then
 		return
 	end
-	self._grudge_marks_backend_config = _apply_grudge_marks_bounds(self._grudge_marks_backend_config, override)
+	local patched = _apply_grudge_marks_bounds(backend_config, override)
+	self._grudge_marks_backend_config = patched
+	self._soloplay_patched_grudge_marks_backend_config = patched
 end)

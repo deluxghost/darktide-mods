@@ -12,6 +12,37 @@ local BtUseStimAction = require("scripts/extension_systems/behavior/nodes/action
 local spawning_plan_key = nil
 local spawning_plan_slot = 0
 
+local buff_suffix_cache = {}
+local dynamic_key_cache = {}
+local boss_stream_key_cache = {}
+
+local function cached_buff_suffix(mutator_name)
+	local suffix = buff_suffix_cache[mutator_name]
+	if not suffix then
+		suffix = "buff:" .. mutator_name
+		buff_suffix_cache[mutator_name] = suffix
+	end
+	return suffix
+end
+
+local function cached_dynamic_key(suffix)
+	local key = dynamic_key_cache[suffix]
+	if not key then
+		key = "unit:dynamic:" .. suffix
+		dynamic_key_cache[suffix] = key
+	end
+	return key
+end
+
+local function cached_boss_stream_key(suffix)
+	local key = boss_stream_key_cache[suffix]
+	if not key then
+		key = "unit:boss:" .. suffix
+		boss_stream_key_cache[suffix] = key
+	end
+	return key
+end
+
 local function is_boss_breed(breed)
 	return breed ~= nil and breed.is_boss == true
 end
@@ -72,16 +103,16 @@ return function (rng)
 	local function run_for_unit(unit, breed, suffix, func, ...)
 		local key = roamer_key(unit)
 		if key then
-			return rng.run_once(key .. ":" .. suffix, func, ...)
+			return rng.run_once_seed(rng.seed_for_pair(key, suffix), func, ...)
 		end
 		if is_boss_breed(breed) then
 			local seed = unit_random_seed(unit)
 			if seed then
-				return rng.run_once("boss_unit:" .. tostring(seed) .. ":" .. suffix, func, ...)
+				return rng.run_once_seed(rng.seed_for_pair("boss_unit:" .. tostring(seed), suffix), func, ...)
 			end
-			return rng.run_stream("unit:boss:" .. suffix, func, ...)
+			return rng.run_stream(cached_boss_stream_key(suffix), func, ...)
 		end
-		return rng.run_stream("unit:dynamic:" .. suffix, func, ...)
+		return rng.run_stream(cached_dynamic_key(suffix), func, ...)
 	end
 
 	local function run_with_plan_key(key, func, ...)
@@ -118,7 +149,7 @@ return function (rng)
 					if mutator:is_active() then
 						local method = mutator[callback]
 						if is_minion_spawn and mutator._is_server then
-							run_for_unit(unit, breed, "buff:" .. mutator_name, method, mutator, unit)
+							run_for_unit(unit, breed, cached_buff_suffix(mutator_name), method, mutator, unit)
 						else
 							method(mutator, player or unit)
 						end

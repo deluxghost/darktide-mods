@@ -174,10 +174,21 @@ for module_path, methods in pairs(seeded_methods) do
 		local method = methods[i]
 		if ok and type(target) == "table" and type(target[method]) == "function" then
 			local base_key = module_path .. ":" .. method
+			local keys_by_name = {}
 			mod:hook(target, method, function (func, self, ...)
+				if not rng.is_active() then
+					return func(self, ...)
+				end
 				local template = type(self) == "table" and self._template
 				local name = type(template) == "table" and template.name
-				local stream_key = type(name) == "string" and (base_key .. ":" .. name) or base_key
+				local stream_key = base_key
+				if type(name) == "string" then
+					stream_key = keys_by_name[name]
+					if not stream_key then
+						stream_key = base_key .. ":" .. name
+						keys_by_name[name] = stream_key
+					end
+				end
 				return rng.run_stream(stream_key, func, self, ...)
 			end)
 		else

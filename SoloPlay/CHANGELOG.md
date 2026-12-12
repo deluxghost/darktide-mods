@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.2
+
+- Improved mission seed performance
+
 ## 2.7.1
 
 - Added min and max Boss Blight Marks options to Havoc modifiers
