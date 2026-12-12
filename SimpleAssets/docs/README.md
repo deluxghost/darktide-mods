@@ -8,7 +8,8 @@ It supports:
 - compiled Slug fonts and albums;
 - PNG mouse cursors;
 - IVF and Bink 2 BK2 videos.
-- (unstable) compiled `.texture`, `.material`, `.particles`, `.unit`, and `.animation` resources as named engine resources;
+
+For compiled engine resources such as `.texture`, `.material`, `.particles`, `.unit`, and `.animation`, use [Custom Assets](https://www.nexusmods.com/warhammer40kdarktide/mods/1200) instead.
 
 ## Getting started
 
@@ -21,5 +22,4 @@ It supports:
 - [Textures](api/textures.md)
 - [Fonts](api/fonts.md)
 - [Mouse cursors, videos, and Slug albums](api/ui-resources.md)
-- [Compiled engine resources](api/engine-resources.md)
 - [Resource replacement](api/resource-replacement.md)
