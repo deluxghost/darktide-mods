@@ -39,8 +39,8 @@ mod:hook(ConstantElementLoading, "_update_state_views", function (func, self, st
 
 				if mechanism_state == "adventure" or mechanism_state == "expedition" then
 					local unit_spawner_manager = Managers.state.unit_spawner
-					local fully_hot_join_synced = unit_spawner_manager and unit_spawner_manager:fully_hot_join_synced()
-					if not fully_hot_join_synced then
+					local hot_join_sync_complete = unit_spawner_manager and unit_spawner_manager:is_hot_join_sync_complete()
+					if not hot_join_sync_complete then
 						return true, {
 							loading_icon = true,
 							loading_icon_delay = 3,
@@ -48,7 +48,7 @@ mod:hook(ConstantElementLoading, "_update_state_views", function (func, self, st
 					end
 				end
 
-				local mechanism_data = Managers.mechanism:mechanism_data()
+				local mechanism_data = Managers.mechanism:current_mechanism() and Managers.mechanism:mechanism_data()
 				local mission_name = mechanism_data and mechanism_data.mission_name
 				if mission_name == nil then
 					return false
@@ -236,18 +236,29 @@ local function _get_mission_brief_bot_profile(profile_name, index)
 	return profile
 end
 
-mod:hook_safe(MissionIntroView, "_assign_player_slots", function (self)
+mod:hook(MissionIntroView, "_assign_player_slots", function (func, self)
 	local multiplayer_session = Managers.multiplayer_session
-	if not multiplayer_session or multiplayer_session:host_type() ~= HOST_TYPES.singleplay then
+	if not multiplayer_session or multiplayer_session:host_type() ~= HOST_TYPES.singleplay or not mod:get("mission_brief_enabled") then
+		return func(self)
+	end
+
+	if self.__soloplay_slots_assigned then
 		return
 	end
 
-	local mechanism_data = Managers.mechanism:mechanism_data()
+	if next(Managers.player:human_players()) == nil then
+		return func(self)
+	end
+
+	func(self)
+
+	local mechanism_data = Managers.mechanism:current_mechanism() and Managers.mechanism:mechanism_data()
 	local profile_names = _initial_bot_profile_names(mechanism_data)
-	if not mod:get("mission_brief_enabled") or not profile_names then
+	if not profile_names then
 		return
 	end
 
+	local assigned_fake_bot = false
 	for i = 1, #profile_names do
 		local profile_name = profile_names[i]
 		local profile = _get_mission_brief_bot_profile(profile_name, i)
@@ -258,12 +269,19 @@ mod:hook_safe(MissionIntroView, "_assign_player_slots", function (self)
 			local slot_id = self:_player_slot_id(unique_id)
 			if not slot_id then
 				slot_id = self:_get_free_slot_id(player)
-				local slot = self._spawn_slots[slot_id]
+				local slot = slot_id and self._spawn_slots[slot_id]
 				if slot then
 					self:_assign_player_to_slot(player, slot)
+					assigned_fake_bot = true
 				end
+			else
+				assigned_fake_bot = true
 			end
 		end
+	end
+
+	if assigned_fake_bot then
+		self.__soloplay_slots_assigned = true
 	end
 end)
 
@@ -272,7 +290,7 @@ mod:hook(PlayerUnitSpawnManager, "_handle_initial_bot_spawning", function (func,
 		return func(self)
 	end
 
-	local mechanism_data = Managers.mechanism:mechanism_data()
+	local mechanism_data = Managers.mechanism:current_mechanism() and Managers.mechanism:mechanism_data()
 	local initial_bot_seed = _get_initial_bot_seed(mechanism_data)
 	if not initial_bot_seed then
 		return func(self)
