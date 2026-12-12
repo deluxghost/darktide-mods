@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.4
+
+- Adjusted FFmpeg DLL loading to avoid potential conflicts with other mods
+- Improved playback startup performance when starting from a non-zero position
+
 ## 1.4.3
 
 - Fixed a crash when exiting the game

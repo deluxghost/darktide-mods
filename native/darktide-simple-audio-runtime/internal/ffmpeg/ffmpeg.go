@@ -103,6 +103,18 @@ func ReadInfo(path string) (FileInfo, error) {
 	}, nil
 }
 
+func (decoder *Decoder) Seek(seconds float64) error {
+	if decoder == nil || decoder.ptr == nil || seconds <= 0 {
+		return nil
+	}
+
+	var errbuf [512]C.char
+	if C.sa_decoder_seek(decoder.ptr, C.double(seconds), &errbuf[0], C.int(len(errbuf))) == 0 {
+		return errors.New(errorString(&errbuf[0]))
+	}
+	return nil
+}
+
 func (decoder *Decoder) Read(output unsafe.Pointer, maxFrames int) (int, bool, error) {
 	if decoder == nil || decoder.ptr == nil {
 		return 0, true, nil
@@ -278,6 +290,18 @@ func (audio *RawAudio) Close() {
 	}
 	C.sa_raw_audio_close(audio.ptr)
 	audio.ptr = nil
+}
+
+func (decoder *RawFilterDecoder) Seek(seconds float64) error {
+	if decoder == nil || decoder.ptr == nil || seconds <= 0 {
+		return nil
+	}
+
+	var errbuf [512]C.char
+	if C.sa_raw_filter_decoder_seek(decoder.ptr, C.double(seconds), &errbuf[0], C.int(len(errbuf))) == 0 {
+		return errors.New(errorString(&errbuf[0]))
+	}
+	return nil
 }
 
 func (decoder *RawFilterDecoder) Read(output unsafe.Pointer, maxFrames int) (int, bool, error) {

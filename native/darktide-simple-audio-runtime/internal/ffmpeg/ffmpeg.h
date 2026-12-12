@@ -14,6 +14,7 @@ typedef struct SA_CancelToken SA_CancelToken;
 
 int sa_ffmpeg_initialize(char* error, int error_size);
 int sa_decoder_open(const char* path, const char* filters, int output_channels, SA_CancelToken* cancel_token, SA_Decoder** out_decoder, char* error, int error_size);
+int sa_decoder_seek(SA_Decoder* decoder, double seconds, char* error, int error_size);
 int sa_decoder_read(SA_Decoder* decoder, int16_t* out, int max_frames, int* frames_written, int* finished, char* error, int error_size);
 void sa_decoder_set_cancel_token(SA_Decoder* decoder, SA_CancelToken* cancel_token);
 void sa_decoder_close(SA_Decoder* decoder);
@@ -30,6 +31,7 @@ int sa_raw_audio_decode(const char* path, int max_bytes, SA_CancelToken* cancel_
 void sa_raw_audio_close(SA_RawAudio* audio);
 int sa_raw_audio_byte_count(SA_RawAudio* audio);
 int sa_raw_filter_decoder_open(SA_RawAudio* audio, const char* filters, int output_channels, SA_RawFilterDecoder** out_decoder, char* error, int error_size);
+int sa_raw_filter_decoder_seek(SA_RawFilterDecoder* decoder, double seconds, char* error, int error_size);
 int sa_raw_filter_decoder_read(SA_RawFilterDecoder* decoder, int16_t* out, int max_frames, int* frames_written, int* finished, char* error, int error_size);
 void sa_raw_filter_decoder_set_cancel_token(SA_RawFilterDecoder* decoder, SA_CancelToken* cancel_token);
 int sa_raw_filter_decoder_sample_rate(SA_RawFilterDecoder* decoder);

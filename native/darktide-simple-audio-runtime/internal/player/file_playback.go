@@ -20,6 +20,7 @@ type submittedBuffer struct {
 }
 
 type playbackDecoder interface {
+	Seek(seconds float64) error
 	Read(output unsafe.Pointer, maxFrames int) (int, bool, error)
 	SampleRate() int
 	SetCancelToken(*ffmpeg.CancelToken)
@@ -219,33 +220,7 @@ func (activeFile *filePlayback) seekStart() error {
 		return nil
 	}
 
-	framesToDiscard := int(math.Floor(activeFile.options.Pos * float64(activeFile.sampleRate)))
-
-	for framesToDiscard > 0 {
-		frames := framesToDiscard
-		if frames > bufferFrames {
-			frames = bufferFrames
-		}
-
-		buffer := xaudio.Alloc(activeFile.byteCount(frames))
-		if buffer == nil {
-			return errors.New("Failed to allocate seek buffer")
-		}
-
-		framesRead, finished, err := activeFile.decoder.Read(buffer, frames)
-		xaudio.Free(buffer)
-
-		if err != nil {
-			return err
-		}
-
-		framesToDiscard -= framesRead
-		if finished && framesToDiscard > 0 {
-			return errors.New("Playback range is empty")
-		}
-	}
-
-	return nil
+	return activeFile.decoder.Seek(activeFile.options.Pos)
 }
 
 func (activeFile *filePlayback) close() {

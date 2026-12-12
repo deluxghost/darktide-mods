@@ -178,6 +178,95 @@ int sa_raw_filter_decoder_open(SA_RawAudio* audio, const char* filters, int outp
 	return 1;
 }
 
+int sa_raw_filter_decoder_seek(SA_RawFilterDecoder* decoder, double seconds, char* error, int error_size) {
+	if (decoder == NULL || decoder->audio == NULL || decoder->audio->codec_parameters == NULL) {
+		sa_set_error(error, error_size, "Invalid cached filter seek arguments");
+		return 0;
+	}
+	if (seconds <= 0.0) {
+		return 1;
+	}
+
+	int sample_rate = decoder->audio->codec_parameters->sample_rate;
+	if (sample_rate <= 0) {
+		sa_set_error(error, error_size, "Audio stream has no sample rate");
+		return 0;
+	}
+
+	double target_frames_double = floor(seconds * (double)sample_rate);
+	if (target_frames_double >= (double)INT64_MAX) {
+		sa_set_error(error, error_size, "Playback range is empty");
+		return 0;
+	}
+
+	int64_t target_frames = (int64_t)target_frames_double;
+	if (target_frames <= 0) {
+		return 1;
+	}
+
+	if (decoder->filter_state.filter_graph != NULL) {
+		sa_filter_graph_free(decoder->filter_state.filter_graph);
+		decoder->filter_state.filter_graph = NULL;
+	}
+	decoder->frame_index = 0;
+	decoder->finished = 0;
+
+	while (decoder->frame_index < decoder->audio->frame_count) {
+		SA_AVFrame* frame = decoder->audio->frames[decoder->frame_index];
+		int frame_samples = frame != NULL ? frame->nb_samples : 0;
+		if (frame_samples <= 0) {
+			decoder->frame_index++;
+			continue;
+		}
+		if (target_frames >= frame_samples) {
+			target_frames -= frame_samples;
+			decoder->frame_index++;
+			continue;
+		}
+		break;
+	}
+
+	if (decoder->frame_index >= decoder->audio->frame_count) {
+		decoder->finished = 1;
+		sa_set_error(error, error_size, "Playback range is empty");
+		return 0;
+	}
+
+	if (target_frames > 0) {
+		const int chunk_capacity = 4096;
+		int16_t* scratch = (int16_t*)malloc((size_t)chunk_capacity * (size_t)decoder->filter_state.output_channels * SA_BYTES_PER_SAMPLE);
+		if (scratch == NULL) {
+			sa_set_error(error, error_size, "Failed to allocate seek buffer");
+			return 0;
+		}
+
+		while (target_frames > 0) {
+			int chunk = target_frames > chunk_capacity ? chunk_capacity : (int)target_frames;
+			int written = 0;
+			int finished = 0;
+			if (!sa_raw_filter_decoder_read(decoder, scratch, chunk, &written, &finished, error, error_size)) {
+				free(scratch);
+				return 0;
+			}
+			if (written == 0 && !finished) {
+				free(scratch);
+				sa_set_error(error, error_size, "Audio decoder made no progress");
+				return 0;
+			}
+			target_frames -= written;
+			if (finished && target_frames > 0) {
+				free(scratch);
+				sa_set_error(error, error_size, "Playback range is empty");
+				return 0;
+			}
+		}
+
+		free(scratch);
+	}
+
+	return 1;
+}
+
 int sa_raw_filter_decoder_read(SA_RawFilterDecoder* decoder, int16_t* out, int max_frames, int* frames_written, int* finished, char* error, int error_size) {
 	if (decoder == NULL || out == NULL || frames_written == NULL || finished == NULL || max_frames <= 0) {
 		sa_set_error(error, error_size, "Invalid cached filter read arguments");

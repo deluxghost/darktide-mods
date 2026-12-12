@@ -282,6 +282,11 @@ static int sa_decoder_flush_resampler(SA_Decoder* decoder, int16_t* out, int max
 int sa_decoder_next_frame(SA_Decoder* decoder, int* finished, char* error, int error_size) {
 	*finished = 0;
 
+	if (decoder->has_pending_frame) {
+		decoder->has_pending_frame = 0;
+		return 1;
+	}
+
 	while (1) {
 		if (sa_cancel_token_is_cancelled(decoder->cancel_token)) {
 			sa_set_error(error, error_size, "Audio cache build cancelled");
@@ -426,6 +431,240 @@ int sa_decoder_read(SA_Decoder* decoder, int16_t* out, int max_frames, int* fram
 	}
 
 	return 1;
+}
+
+static void sa_decoder_reset_stream_state(SA_Decoder* decoder) {
+	if (decoder->has_pending_frame && decoder->frame != NULL) {
+		sa_ffmpeg.av_frame_unref(decoder->frame);
+		decoder->has_pending_frame = 0;
+	}
+	if (decoder->packet_pending && decoder->packet != NULL) {
+		sa_ffmpeg.av_packet_unref(decoder->packet);
+		decoder->packet_pending = 0;
+	}
+	if (decoder->resampler != NULL) {
+		sa_ffmpeg.swr_free(&decoder->resampler);
+	}
+	if (decoder->filter_graph != NULL) {
+		sa_filter_graph_free(decoder->filter_graph);
+		decoder->filter_graph = NULL;
+	}
+	if (decoder->codec_context != NULL) {
+		sa_ffmpeg.avcodec_flush_buffers(decoder->codec_context);
+	}
+	decoder->input_eof = 0;
+	decoder->sent_flush = 0;
+	decoder->finished = 0;
+}
+
+static int64_t sa_decoder_frame_pts(const SA_AVFrame* frame) {
+	if (frame == NULL) {
+		return SA_AV_NOPTS_VALUE;
+	}
+	if (frame->pts != SA_AV_NOPTS_VALUE) {
+		return frame->pts;
+	}
+	return frame->pkt_dts;
+}
+
+static int sa_decoder_discard_output_frames(SA_Decoder* decoder, int64_t frames_to_discard, char* error, int error_size) {
+	if (frames_to_discard <= 0) {
+		return 1;
+	}
+
+	const int chunk_capacity = 4096;
+	int16_t* scratch = (int16_t*)malloc((size_t)chunk_capacity * (size_t)decoder->output_channels * SA_BYTES_PER_SAMPLE);
+	if (scratch == NULL) {
+		sa_set_error(error, error_size, "Failed to allocate seek buffer");
+		return 0;
+	}
+
+	while (frames_to_discard > 0) {
+		int chunk = frames_to_discard > chunk_capacity ? chunk_capacity : (int)frames_to_discard;
+		int written = 0;
+		int finished = 0;
+		if (!sa_decoder_read(decoder, scratch, chunk, &written, &finished, error, error_size)) {
+			free(scratch);
+			return 0;
+		}
+		if (written == 0 && !finished) {
+			free(scratch);
+			sa_set_error(error, error_size, "Audio decoder made no progress");
+			return 0;
+		}
+		frames_to_discard -= written;
+		if (finished && frames_to_discard > 0) {
+			free(scratch);
+			sa_set_error(error, error_size, "Playback range is empty");
+			return 0;
+		}
+	}
+
+	free(scratch);
+	return 1;
+}
+
+static int sa_decoder_skip_frames_linear(SA_Decoder* decoder, int64_t frames_to_skip, char* error, int error_size) {
+	while (frames_to_skip > 0) {
+		int finished = 0;
+		if (!sa_decoder_next_frame(decoder, &finished, error, error_size)) {
+			return 0;
+		}
+		if (finished) {
+			sa_set_error(error, error_size, "Playback range is empty");
+			return 0;
+		}
+		if (decoder->frame->nb_samples <= 0) {
+			sa_ffmpeg.av_frame_unref(decoder->frame);
+			continue;
+		}
+		if (frames_to_skip >= decoder->frame->nb_samples) {
+			frames_to_skip -= decoder->frame->nb_samples;
+			sa_ffmpeg.av_frame_unref(decoder->frame);
+			continue;
+		}
+
+		decoder->has_pending_frame = 1;
+		return sa_decoder_discard_output_frames(decoder, frames_to_skip, error, error_size);
+	}
+
+	return 1;
+}
+
+int sa_decoder_seek(SA_Decoder* decoder, double seconds, char* error, int error_size) {
+	if (decoder == NULL || decoder->format_context == NULL || decoder->codec_parameters == NULL) {
+		sa_set_error(error, error_size, "Invalid decoder seek arguments");
+		return 0;
+	}
+	if (seconds <= 0.0) {
+		return 1;
+	}
+
+	int sample_rate = decoder->codec_parameters->sample_rate;
+	if (sample_rate <= 0) {
+		sa_set_error(error, error_size, "Audio stream has no sample rate");
+		return 0;
+	}
+
+	double target_frames_double = floor(seconds * (double)sample_rate);
+	if (target_frames_double >= (double)INT64_MAX) {
+		sa_set_error(error, error_size, "Playback range is empty");
+		return 0;
+	}
+
+	int64_t target_frames = (int64_t)target_frames_double;
+	if (target_frames <= 0) {
+		return 1;
+	}
+
+	SA_AVStream* stream = decoder->format_context->streams[decoder->stream_index];
+	int64_t preroll_frames = (int64_t)sample_rate / 2;
+
+	if (target_frames > preroll_frames && stream != NULL && stream->time_base.num > 0 && stream->time_base.den > 0) {
+		int64_t base_pts = stream->start_time != SA_AV_NOPTS_VALUE ? stream->start_time : 0;
+		SA_AVRational sample_tb = { 1, sample_rate };
+		int64_t target_ts_offset = sa_ffmpeg.av_rescale_q(target_frames, sample_tb, stream->time_base);
+		int64_t seek_frames = target_frames - preroll_frames;
+		int64_t seek_ts = base_pts + sa_ffmpeg.av_rescale_q(seek_frames, sample_tb, stream->time_base);
+		int64_t target_ts = base_pts + target_ts_offset;
+
+		int seek_result = sa_ffmpeg.avformat_seek_file(
+			decoder->format_context,
+			decoder->stream_index,
+			INT64_MIN,
+			seek_ts,
+			target_ts,
+			0
+		);
+
+		if (seek_result >= 0) {
+			sa_decoder_reset_stream_state(decoder);
+
+			int need_fallback = 0;
+			int finished = 0;
+			if (!sa_decoder_next_frame(decoder, &finished, error, error_size)) {
+				return 0;
+			}
+
+			if (finished) {
+				if (stream->duration != SA_AV_NOPTS_VALUE && stream->duration > 0 && target_ts_offset >= stream->duration) {
+					sa_set_error(error, error_size, "Playback range is empty");
+					return 0;
+				}
+				need_fallback = 1;
+			} else {
+				int64_t pts = sa_decoder_frame_pts(decoder->frame);
+				if (pts == SA_AV_NOPTS_VALUE) {
+					sa_ffmpeg.av_frame_unref(decoder->frame);
+					need_fallback = 1;
+				} else {
+					int64_t current_frames = sa_ffmpeg.av_rescale_q(pts - base_pts, stream->time_base, sample_tb);
+					if (current_frames > target_frames) {
+						sa_ffmpeg.av_frame_unref(decoder->frame);
+						need_fallback = 1;
+					} else {
+						while (current_frames + decoder->frame->nb_samples <= target_frames) {
+							int prev_samples = decoder->frame->nb_samples;
+							sa_ffmpeg.av_frame_unref(decoder->frame);
+
+							if (!sa_decoder_next_frame(decoder, &finished, error, error_size)) {
+								return 0;
+							}
+							if (finished) {
+								sa_set_error(error, error_size, "Playback range is empty");
+								return 0;
+							}
+
+							int64_t next_frames = current_frames + prev_samples;
+							int64_t next_pts = sa_decoder_frame_pts(decoder->frame);
+							if (next_pts != SA_AV_NOPTS_VALUE) {
+								int64_t pts_frames = sa_ffmpeg.av_rescale_q(next_pts - base_pts, stream->time_base, sample_tb);
+								if (pts_frames > current_frames) {
+									next_frames = pts_frames;
+								}
+							}
+							current_frames = next_frames;
+						}
+
+						int64_t residual = target_frames > current_frames ? target_frames - current_frames : 0;
+						decoder->has_pending_frame = 1;
+						if (residual > 0) {
+							return sa_decoder_discard_output_frames(decoder, residual, error, error_size);
+						}
+						return 1;
+					}
+				}
+			}
+
+			if (need_fallback) {
+				int rewind_result = sa_ffmpeg.avformat_seek_file(
+					decoder->format_context,
+					decoder->stream_index,
+					INT64_MIN,
+					base_pts,
+					base_pts,
+					SA_AVSEEK_FLAG_BACKWARD
+				);
+				if (rewind_result < 0) {
+					rewind_result = sa_ffmpeg.avformat_seek_file(
+						decoder->format_context,
+						decoder->stream_index,
+						INT64_MIN,
+						0,
+						INT64_MAX,
+						SA_AVSEEK_FLAG_BACKWARD
+					);
+				}
+				if (rewind_result < 0) {
+					sa_set_error(error, error_size, sa_ffmpeg_error(rewind_result));
+					return 0;
+				}
+				sa_decoder_reset_stream_state(decoder);
+			}
+		}
+	}
+
+	return sa_decoder_skip_frames_linear(decoder, target_frames, error, error_size);
 }
 
 void sa_decoder_set_cancel_token(SA_Decoder* decoder, SA_CancelToken* cancel_token) {

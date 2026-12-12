@@ -215,39 +215,13 @@ func (cache *audioCache) openPCMBuildDecoder(key pcmCacheKey, cancelToken *ffmpe
 }
 
 func (cache *audioCache) discardPCMFrames(decoder playbackDecoder, key pcmCacheKey, sampleRate int) error {
-	framesToDiscard := int(math.Floor(key.pos * float64(sampleRate)))
-	if framesToDiscard <= 0 {
+	if key.pos <= 0 {
 		return nil
 	}
-
-	decodeBlockBytes := bufferFrames * key.channels * 2
-	scratch := xaudio.Alloc(decodeBlockBytes)
-	if scratch == nil {
-		return errors.New("Failed to allocate PCM cache seek buffer")
+	if cache.isClosing() {
+		return errCacheClosing
 	}
-	defer xaudio.Free(scratch)
-
-	for framesToDiscard > 0 {
-		if cache.isClosing() {
-			return errCacheClosing
-		}
-		framesToRead := framesToDiscard
-		if framesToRead > bufferFrames {
-			framesToRead = bufferFrames
-		}
-		frames, finished, err := decoder.Read(scratch, framesToRead)
-		if err != nil {
-			return err
-		}
-		if frames == 0 && !finished {
-			return errors.New("Audio decoder made no progress")
-		}
-		framesToDiscard -= frames
-		if finished {
-			return errors.New("Playback range is empty")
-		}
-	}
-	return nil
+	return decoder.Seek(key.pos)
 }
 
 func pcmRemainingFrames(key pcmCacheKey, sampleRate int) (int, error) {

@@ -3,6 +3,8 @@
 
 #include "ffmpeg.h"
 
+#include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,6 +21,7 @@
 #define SA_AVERROR_EOF -541478725
 #define SA_AVERROR_EAGAIN -11
 #define SA_AV_BUFFERSRC_FLAG_KEEP_REF 8
+#define SA_AVSEEK_FLAG_BACKWARD 1
 
 typedef struct SA_AVPacketSideData SA_AVPacketSideData;
 typedef struct SA_AVBufferRef SA_AVBufferRef;
@@ -142,7 +145,14 @@ typedef struct {
 	int height;
 	int nb_samples;
 	int format;
+	int pict_type;
+	SA_AVRational sample_aspect_ratio;
+	int64_t pts;
+	int64_t pkt_dts;
 } SA_AVFrame;
+
+_Static_assert(offsetof(SA_AVFrame, pts) == 136, "SA_AVFrame.pts offset mismatch");
+_Static_assert(offsetof(SA_AVFrame, pkt_dts) == 144, "SA_AVFrame.pkt_dts offset mismatch");
 
 typedef struct {
 	SA_AVBufferRef* buf;
@@ -176,17 +186,20 @@ typedef const char* (*sa_av_get_sample_fmt_name_fn)(int sample_fmt);
 typedef int (*sa_av_get_bytes_per_sample_fn)(int sample_fmt);
 typedef void (*sa_av_channel_layout_default_fn)(SA_AVChannelLayout* ch_layout, int nb_channels);
 typedef int (*sa_av_channel_layout_describe_fn)(const SA_AVChannelLayout* channel_layout, char* buf, size_t buf_size);
+typedef int64_t (*sa_av_rescale_q_fn)(int64_t a, SA_AVRational bq, SA_AVRational cq);
 typedef SA_AVFormatContext* (*sa_avformat_alloc_context_fn)(void);
 typedef int (*sa_avformat_open_input_fn)(SA_AVFormatContext** ps, const char* url, const SA_AVInputFormat* fmt, SA_AVDictionary** options);
 typedef int (*sa_avformat_find_stream_info_fn)(SA_AVFormatContext* ic, SA_AVDictionary** options);
 typedef int (*sa_av_find_best_stream_fn)(SA_AVFormatContext* ic, int type, int wanted_stream_nb, int related_stream, const SA_AVCodec** decoder_ret, int flags);
 typedef int (*sa_av_read_frame_fn)(SA_AVFormatContext* s, SA_AVPacket* pkt);
+typedef int (*sa_avformat_seek_file_fn)(SA_AVFormatContext* s, int stream_index, int64_t min_ts, int64_t ts, int64_t max_ts, int flags);
 typedef void (*sa_avformat_close_input_fn)(SA_AVFormatContext** s);
 typedef SA_AVCodecContext* (*sa_avcodec_alloc_context3_fn)(const SA_AVCodec* codec);
 typedef int (*sa_avcodec_parameters_to_context_fn)(SA_AVCodecContext* codec, const SA_AVCodecParameters* par);
 typedef int (*sa_avcodec_open2_fn)(SA_AVCodecContext* avctx, const SA_AVCodec* codec, SA_AVDictionary** options);
 typedef int (*sa_avcodec_send_packet_fn)(SA_AVCodecContext* avctx, const SA_AVPacket* avpkt);
 typedef int (*sa_avcodec_receive_frame_fn)(SA_AVCodecContext* avctx, SA_AVFrame* frame);
+typedef void (*sa_avcodec_flush_buffers_fn)(SA_AVCodecContext* avctx);
 typedef void (*sa_avcodec_free_context_fn)(SA_AVCodecContext** avctx);
 typedef SA_AVCodecParameters* (*sa_avcodec_parameters_alloc_fn)(void);
 typedef int (*sa_avcodec_parameters_copy_fn)(SA_AVCodecParameters* dst, const SA_AVCodecParameters* src);
@@ -229,17 +242,20 @@ typedef struct {
 	sa_av_get_bytes_per_sample_fn av_get_bytes_per_sample;
 	sa_av_channel_layout_default_fn av_channel_layout_default;
 	sa_av_channel_layout_describe_fn av_channel_layout_describe;
+	sa_av_rescale_q_fn av_rescale_q;
 	sa_avformat_alloc_context_fn avformat_alloc_context;
 	sa_avformat_open_input_fn avformat_open_input;
 	sa_avformat_find_stream_info_fn avformat_find_stream_info;
 	sa_av_find_best_stream_fn av_find_best_stream;
 	sa_av_read_frame_fn av_read_frame;
+	sa_avformat_seek_file_fn avformat_seek_file;
 	sa_avformat_close_input_fn avformat_close_input;
 	sa_avcodec_alloc_context3_fn avcodec_alloc_context3;
 	sa_avcodec_parameters_to_context_fn avcodec_parameters_to_context;
 	sa_avcodec_open2_fn avcodec_open2;
 	sa_avcodec_send_packet_fn avcodec_send_packet;
 	sa_avcodec_receive_frame_fn avcodec_receive_frame;
+	sa_avcodec_flush_buffers_fn avcodec_flush_buffers;
 	sa_avcodec_free_context_fn avcodec_free_context;
 	sa_avcodec_parameters_alloc_fn avcodec_parameters_alloc;
 	sa_avcodec_parameters_copy_fn avcodec_parameters_copy;
@@ -295,6 +311,7 @@ struct SA_Decoder {
 	int output_channels;
 	SA_CancelToken* cancel_token;
 	int packet_pending;
+	int has_pending_frame;
 	int input_eof;
 	int sent_flush;
 	int finished;
