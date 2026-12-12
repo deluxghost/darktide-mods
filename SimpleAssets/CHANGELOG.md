@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3
+
+- Fixed a crash caused by a mod conflict
+
 ## 2.0.2
 
 - Fixed for Patch 1.14

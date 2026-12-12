@@ -825,9 +825,10 @@ static int dtintutils_custom_install_batch(
 
     for (index = 0; index < request_count; ++index) {
         const DtIntUtilsHookRequest *request = &requests[index];
-        if (request->expected_size != 0 &&
-            !dtintutils_match_pattern((const uint8_t *)request->target,
-                                      request->expected, request->expected_size)) {
+        if ((request->expected_size != 0 &&
+             !dtintutils_match_pattern((const uint8_t *)request->target,
+                                       request->expected, request->expected_size)) ||
+            memcmp(request->target, staged[index].backup, patch_size) != 0) {
             dtintutils_set_error(error, error_size,
                                  "inline hook request %zu entry changed before installation", index);
             dtintutils_unfreeze_threads(&frozen);
@@ -836,11 +837,18 @@ static int dtintutils_custom_install_batch(
     }
 
     for (index = 0; index < request_count; ++index) {
+        requests[index].hook->target = staged[index].target;
+        requests[index].hook->trampoline = staged[index].trampoline;
+    }
+    MemoryBarrier();
+
+    for (index = 0; index < request_count; ++index) {
         uint8_t jump[DTINTUTILS_ABS_JMP_SIZE];
 
         if (patch_size == DTINTUTILS_REL_JMP_SIZE) {
             if (!dtintutils_encode_rel32_jump(
                     (const uint8_t *)staged[index].target, staged[index].relay, jump)) {
+                size_t rollback_index;
                 dtintutils_set_error(error, error_size, "allocated near relay is outside rel32 range");
                 while (patched_count > 0) {
                     char ignored_error[128];
@@ -848,6 +856,10 @@ static int dtintutils_custom_install_batch(
                     (void)dtintutils_patch_bytes(
                         staged[patched_count].target, staged[patched_count].backup,
                         staged[patched_count].patch_size, ignored_error, sizeof(ignored_error));
+                }
+                MemoryBarrier();
+                for (rollback_index = 0; rollback_index < request_count; ++rollback_index) {
+                    memset(requests[rollback_index].hook, 0, sizeof(*requests[rollback_index].hook));
                 }
                 dtintutils_unfreeze_threads(&frozen);
                 goto cleanup_lock;
@@ -857,6 +869,7 @@ static int dtintutils_custom_install_batch(
         }
 
         if (!dtintutils_patch_bytes(staged[index].target, jump, patch_size, error, error_size)) {
+            size_t rollback_index;
             while (patched_count > 0) {
                 char ignored_error[128];
                 --patched_count;
@@ -864,21 +877,24 @@ static int dtintutils_custom_install_batch(
                     staged[patched_count].target, staged[patched_count].backup,
                     staged[patched_count].patch_size, ignored_error, sizeof(ignored_error));
             }
+            MemoryBarrier();
+            for (rollback_index = 0; rollback_index < request_count; ++rollback_index) {
+                memset(requests[rollback_index].hook, 0, sizeof(*requests[rollback_index].hook));
+            }
             dtintutils_unfreeze_threads(&frozen);
             goto cleanup_lock;
         }
         ++patched_count;
     }
 
-    dtintutils_relocate_threads(&frozen, staged, request_count, 1);
-    dtintutils_unfreeze_threads(&frozen);
-
     for (index = 0; index < request_count; ++index) {
         g_custom_hooks[g_custom_hook_count++] = staged[index];
-        requests[index].hook->target = staged[index].target;
-        requests[index].hook->trampoline = staged[index].trampoline;
         requests[index].hook->active = 1;
     }
+    MemoryBarrier();
+
+    dtintutils_relocate_threads(&frozen, staged, request_count, 1);
+    dtintutils_unfreeze_threads(&frozen);
     if (error != NULL && error_size != 0) {
         error[0] = '\0';
     }
@@ -1084,6 +1100,7 @@ static int dtintutils_hooks_install_minhook_status(
             return 0;
         }
     }
+    MemoryBarrier();
     status = MH_ApplyQueued();
     if (status != MH_OK) {
         MH_STATUS cleanup_status = dtintutils_hooks_cleanup(requests, created_count, 1);

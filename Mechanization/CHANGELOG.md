@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- Fixed a crash caused by a mod conflict
+
 ## 1.5.0
 
 - Fixed for Patch 1.14
