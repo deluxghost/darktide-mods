@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- Improved P2P networking stability and performance
+
 ## 1.6.0
 
 - Fixed for Patch 1.14

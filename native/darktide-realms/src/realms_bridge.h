@@ -66,13 +66,21 @@ public:
 
 inline constexpr size_t kBridgeMaximumDatagram = 65536;
 
+struct BridgeReassemblyPart {
+    uint16_t offset = 0;
+    uint16_t length = 0;
+};
+
 struct BridgeReassembly {
     static constexpr size_t kCapacity = 4096;
+    static constexpr size_t kMaximumParts = 8;
     uint16_t sequence = 0;
     uint8_t count = 0;
     uint8_t received = 0;
     uint32_t size = 0;
     uint64_t age = 0;
+    uint64_t started_tick = 0;
+    std::array<BridgeReassemblyPart, kMaximumParts> parts{};
     std::array<uint8_t, kCapacity> data{};
 };
 
@@ -142,6 +150,7 @@ public:
     const BridgeStats &stats() const { return stats_; }
     uint32_t connection_count() const;
     uint16_t client_port() const;
+    void for_each_connected_link(const std::function<void(uint64_t)> &visitor) const;
 
 private:
     friend bool resolve_bridge_peer_origin(uint64_t game_peer, const sockaddr_storage &route, RealmsPeerOrigin *origin,

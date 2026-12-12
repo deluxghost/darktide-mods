@@ -180,6 +180,7 @@ SOCKET create_game_socket(const sockaddr *game_address, int game_address_size, u
         push_runtime_event(REALMS_RUNTIME_EVENT_ERROR, REALMS_RUNTIME_ERROR_RELAY, peer_id, 0, error);
         return INVALID_SOCKET;
     }
+    disable_udp_connection_reset(socket_handle, nullptr, 0);
 
     return socket_handle;
 }

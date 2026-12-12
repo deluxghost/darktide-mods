@@ -107,10 +107,16 @@ std::atomic<DWORD> g_worker_thread{0};
 bool g_exiting = false;
 bool g_winsock = false;
 
+struct EosLink {
+    std::string remote;
+    eos::ProductUserId handle = nullptr;
+};
+
 // Guarded by the bridge mutex. Links are also closed from the game thread.
 std::vector<Command> g_commands;
-std::unordered_map<uint64_t, std::string> g_links;
+std::unordered_map<uint64_t, EosLink> g_links;
 uint64_t g_next_link = 1;
+uint64_t g_last_receive_error_tick = 0;
 std::vector<std::string> g_pending_closes;
 Snapshot g_snapshot;
 bool g_accepting = false;
@@ -294,13 +300,23 @@ void sign_in_failed(const char *message, eos::Result result) {
         login_failed(message, result);
 }
 
-uint64_t link_for(const std::string &remote) {
+uint64_t link_for(const std::string &remote, bool *inserted = nullptr) {
     for (const auto &[link, value] : g_links)
-        if (value == remote)
+        if (value.remote == remote) {
+            if (inserted != nullptr)
+                *inserted = false;
             return link;
+        }
     const uint64_t link = g_next_link++;
-    g_links.emplace(link, remote);
+    g_links.emplace(link, EosLink{remote, nullptr});
+    if (inserted != nullptr)
+        *inserted = true;
     return link;
+}
+
+void invalidate_cached_link_handles() {
+    for (auto &[link, value] : g_links)
+        value.handle = nullptr;
 }
 
 eos::P2PConnectionOptions connection_options(const std::string &remote) {
@@ -325,10 +341,17 @@ BridgeSendResult EosTransport::send(uint64_t link, const void *data, uint32_t si
         *code = eos::kNoConnection;
         return BridgeSendResult::Failed;
     }
+    if (found->second.handle == nullptr) {
+        found->second.handle = g_api.product_user_id_from_string(found->second.remote.c_str());
+        if (found->second.handle == nullptr) {
+            *code = eos::kInvalidUser;
+            return BridgeSendResult::Failed;
+        }
+    }
     eos::P2PSendPacketOptions options{};
     options.ApiVersion = eos::P2PSendPacketOptions::kApiVersion;
     options.LocalUserId = g_local_user;
-    options.RemoteUserId = g_api.product_user_id_from_string(found->second.c_str());
+    options.RemoteUserId = found->second.handle;
     options.SocketId = &g_socket;
     options.Channel = 0;
     options.DataLengthBytes = size;
@@ -349,7 +372,7 @@ void EosTransport::close(uint64_t link, const char *) {
     const auto found = g_links.find(link);
     if (found == g_links.end())
         return;
-    const std::string remote = found->second;
+    const std::string remote = found->second.remote;
     g_links.erase(found);
     if (on_worker())
         close_connection(remote);
@@ -361,7 +384,7 @@ void EosTransport::close(uint64_t link, const char *) {
 bool EosTransport::peer_origin(const BridgePeer &peer, RealmsPeerOrigin *origin, char *error,
                                int error_capacity) const {
     const auto link = g_links.find(peer.link);
-    if (link == g_links.end() || link->second != peer.remote)
+    if (link == g_links.end() || link->second.remote != peer.remote)
         return write_error(error, error_capacity, "EOS peer transport identity is no longer available");
     origin->transport = REALMS_PEER_TRANSPORT_EOS;
     return true;
@@ -962,8 +985,13 @@ void register_p2p_notifications() {
                 const std::string remote = user_text(info->RemoteUserId);
                 std::lock_guard<std::mutex> lock(g_bridge.mutex());
                 BridgePeer *peer = remote.empty() ? nullptr : g_bridge.find_remote(remote, false);
-                if (peer == nullptr && g_accepting && !remote.empty())
-                    peer = g_bridge.add_incoming(link_for(remote), remote);
+                if (peer == nullptr && g_accepting && !remote.empty() && g_bridge.has_capacity()) {
+                    bool inserted = false;
+                    const uint64_t link = link_for(remote, &inserted);
+                    peer = g_bridge.add_incoming(link, remote);
+                    if (peer == nullptr && inserted)
+                        g_links.erase(link);
+                }
                 if (peer == nullptr) {
                     if (!remote.empty())
                         close_connection(remote);
@@ -1036,8 +1064,17 @@ void receive_packets() {
         uint32_t size = 0;
         const eos::Result result = g_api.p2p_receive_packet(g_p2p, &options, &sender, &socket, &channel,
                                                             g_receive_buffer.data(), &size);
-        if (result != eos::kSuccess)
+        if (result != eos::kSuccess) {
+            if (result != eos::kNotFound) {
+                const uint64_t now = GetTickCount64();
+                if (now - g_last_receive_error_tick >= 5000) {
+                    g_last_receive_error_tick = now;
+                    event(REALMS_EOS_EVENT_LOG, {}, "Realms",
+                          std::string("EOS packet receive failed: ") + result_text(result), result);
+                }
+            }
             return;
+        }
         if (std::strcmp(socket.SocketName, kSocketName) != 0)
             continue;
         const std::string remote = user_text(sender);
@@ -1068,6 +1105,7 @@ void logged_in(eos::ProductUserId user) {
         g_snapshot.nat_type = info->NATType;
     });
     std::lock_guard<std::mutex> lock(g_bridge.mutex());
+    invalidate_cached_link_handles();
     const bool refreshed = g_snapshot.state == REALMS_EOS_STATE_READY;
     g_snapshot.state = REALMS_EOS_STATE_READY;
     g_snapshot.last_result = eos::kSuccess;
@@ -1627,7 +1665,14 @@ int RealmsRuntime_EosConnect(const char *remote_id, const char *game_peer_id, in
         if (g_p2p == nullptr || g_local_user == nullptr)
             return;
         const eos::P2PConnectionOptions options = connection_options(remote);
-        g_api.p2p_accept_connection(g_p2p, &options);
+        const eos::Result result = g_api.p2p_accept_connection(g_p2p, &options);
+        if (result != eos::kSuccess) {
+            std::lock_guard<std::mutex> lock(g_bridge.mutex());
+            if (BridgePeer *active = g_bridge.client_peer(); active != nullptr && active->remote == remote) {
+                const std::string message = std::string("Could not open the EOS connection: ") + result_text(result);
+                g_bridge.fail(*active, message.c_str(), result);
+            }
+        }
     });
     return 1;
 }

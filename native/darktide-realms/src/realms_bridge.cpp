@@ -1,5 +1,6 @@
 #include "realms_bridge.h"
 
+#include <MSWSock.h>
 #include <ws2tcpip.h>
 #include <algorithm>
 #include <cstdio>
@@ -16,9 +17,16 @@ constexpr uint8_t kFragment = 3;
 constexpr size_t kQuerySize = 2 + sizeof(uint64_t);
 constexpr size_t kFragmentHeaderSize = 7;
 constexpr uint8_t kMaximumFragments = 8;
+constexpr uint64_t kFragmentTimeoutMs = 5000;
 constexpr size_t kMaximumEvents = 128;
 constexpr size_t kReceiveBatch = 32;
 constexpr uint64_t kQueryTimeoutMs = 20000;
+
+void disable_udp_connreset_best_effort(SOCKET socket_handle) {
+    BOOL enabled = FALSE;
+    DWORD bytes_returned = 0;
+    WSAIoctl(socket_handle, SIO_UDP_CONNRESET, &enabled, sizeof(enabled), nullptr, 0, &bytes_returned, nullptr, nullptr);
+}
 
 std::vector<Bridge *> &registry() {
     static std::vector<Bridge *> bridges;
@@ -231,16 +239,22 @@ void Bridge::receive_fragment(BridgePeer &peer, const uint8_t *data, size_t size
     const uint8_t count = data[4];
     const size_t offset = read_u16(data + 5);
     const size_t length = size - kFragmentHeaderSize;
-    if (count < 2 || count > kMaximumFragments || index >= count || offset + length > BridgeReassembly::kCapacity) {
+    if (count < 2 || count > kMaximumFragments || index >= count || length == 0 ||
+        offset + length > BridgeReassembly::kCapacity) {
         fail(peer, "Bridge fragment is invalid");
         return;
     }
+    const uint64_t now = GetTickCount64();
     BridgeReassembly *slot = nullptr;
-    for (BridgeReassembly &candidate : peer.reassembly)
+    for (BridgeReassembly &candidate : peer.reassembly) {
+        if (candidate.count != 0 && now - candidate.started_tick > kFragmentTimeoutMs) {
+            candidate.count = 0;
+            ++stats_.dropped_datagrams;
+        }
         if (candidate.count != 0 && candidate.sequence == sequence) {
             slot = &candidate;
-            break;
         }
+    }
     if (slot == nullptr) {
         // Unreliable fragments may be lost, so recycle the stalest slot.
         slot = &*std::min_element(peer.reassembly.begin(), peer.reassembly.end(),
@@ -253,18 +267,35 @@ void Bridge::receive_fragment(BridgePeer &peer, const uint8_t *data, size_t size
         slot->count = count;
         slot->received = 0;
         slot->size = 0;
+        slot->started_tick = now;
+        slot->parts = {};
     }
     slot->age = ++peer.reassembly_clock;
     const uint8_t bit = static_cast<uint8_t>(1u << index);
     if (slot->count != count || (slot->received & bit) != 0)
         return;
     std::memcpy(slot->data.data() + offset, data + kFragmentHeaderSize, length);
+    slot->parts[index] = {static_cast<uint16_t>(offset), static_cast<uint16_t>(length)};
     slot->received |= bit;
     slot->size = (std::max)(slot->size, static_cast<uint32_t>(offset + length));
     if (slot->received != static_cast<uint8_t>((1u << count) - 1))
         return;
+    uint32_t expected_offset = 0;
+    bool contiguous = true;
+    for (uint8_t part = 0; part < count; ++part) {
+        if (slot->parts[part].length == 0 || slot->parts[part].offset != expected_offset) {
+            contiguous = false;
+            break;
+        }
+        expected_offset += slot->parts[part].length;
+    }
+    const uint32_t total_size = slot->size;
     slot->count = 0;
-    deliver(peer, slot->data.data(), static_cast<int>(slot->size));
+    if (!contiguous || expected_offset != total_size || total_size == 0) {
+        ++stats_.dropped_datagrams;
+        return;
+    }
+    deliver(peer, slot->data.data(), static_cast<int>(total_size));
 }
 
 void Bridge::receive(BridgePeer &peer, const uint8_t *data, size_t size) {
@@ -363,7 +394,9 @@ void Bridge::deliver(BridgePeer &peer, const uint8_t *data, int size) {
                          : ::send(peer.socket, reinterpret_cast<const char *>(data), size, 0);
     if (sent == SOCKET_ERROR) {
         const int error = WSAGetLastError();
-        if (error != WSAEWOULDBLOCK)
+        if (error == WSAEWOULDBLOCK)
+            ++stats_.dropped_datagrams;
+        else
             fail(peer, "Could not forward a bridge datagram to the game", error);
     }
 }
@@ -381,6 +414,7 @@ bool Bridge::open_client_socket(BridgePeer &peer, uint32_t *port) {
         ioctlsocket(peer.socket, FIONBIO, &nonblocking) != 0 ||
         getsockname(peer.socket, reinterpret_cast<sockaddr *>(&address), &size) != 0)
         return false;
+    disable_udp_connreset_best_effort(peer.socket);
     *port = ntohs(address.sin_port);
     return true;
 }
@@ -402,6 +436,10 @@ void Bridge::pump_game_socket(BridgePeer &peer) {
             if (error != WSAEWOULDBLOCK)
                 fail(peer, "Could not receive a game datagram", error);
             return;
+        }
+        if (size <= 0) {
+            ++stats_.dropped_datagrams;
+            continue;
         }
         if (peer.client) {
             if (source.sin_addr.s_addr != htonl(INADDR_LOOPBACK)) {
@@ -581,6 +619,12 @@ void Bridge::clear_events() {
 uint32_t Bridge::connection_count() const {
     return static_cast<uint32_t>(
         std::count_if(peers_.begin(), peers_.end(), [](const BridgePeer &peer) { return peer.open; }));
+}
+
+void Bridge::for_each_connected_link(const std::function<void(uint64_t)> &visitor) const {
+    for (const BridgePeer &peer : peers_)
+        if (peer.open && peer.connected)
+            visitor(peer.link);
 }
 
 uint16_t Bridge::client_port() const {

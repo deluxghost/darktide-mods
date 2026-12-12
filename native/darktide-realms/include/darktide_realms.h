@@ -107,6 +107,14 @@ typedef struct RealmsSteamStatus {
     uint64_t received_bytes;
     int32_t client_state;
     uint64_t dropped_datagrams;
+    uint32_t realtime_connections;
+    int32_t max_ping_ms;
+    float min_local_quality;
+    float min_remote_quality;
+    uint64_t pending_unreliable_bytes;
+    uint64_t pending_reliable_bytes;
+    int64_t max_queue_time_us;
+    uint32_t min_send_rate_bytes;
 } RealmsSteamStatus;
 
 // Steam uses the game's existing SDK context. These calls never initialize or shut down Steam itself.

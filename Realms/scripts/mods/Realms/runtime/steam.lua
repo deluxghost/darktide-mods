@@ -33,6 +33,14 @@ if not pcall(ffi.typeof, "RealmsSteam_CDEF") then
 			uint64_t received_bytes;
 			int32_t client_state;
 			uint64_t dropped_datagrams;
+			uint32_t realtime_connections;
+			int32_t max_ping_ms;
+			float min_local_quality;
+			float min_remote_quality;
+			uint64_t pending_unreliable_bytes;
+			uint64_t pending_reliable_bytes;
+			int64_t max_queue_time_us;
+			uint32_t min_send_rate_bytes;
 		} RealmsSteamStatus;
 		int RealmsRuntime_SteamInitialize(char *steam_id, int capacity, char *error, int error_capacity);
 		int RealmsRuntime_SteamStartHost(int password_required, char *error, int error_capacity);
@@ -176,6 +184,14 @@ function Steam.status()
 		dropped_datagrams = tonumber(status.dropped_datagrams),
 		sent_bytes = tonumber(status.sent_bytes),
 		received_bytes = tonumber(status.received_bytes),
+		realtime_connections = tonumber(status.realtime_connections),
+		max_ping_ms = tonumber(status.max_ping_ms),
+		min_local_quality = tonumber(status.min_local_quality),
+		min_remote_quality = tonumber(status.min_remote_quality),
+		pending_unreliable_bytes = tonumber(status.pending_unreliable_bytes),
+		pending_reliable_bytes = tonumber(status.pending_reliable_bytes),
+		max_queue_time_us = tonumber(status.max_queue_time_us),
+		min_send_rate_bytes = tonumber(status.min_send_rate_bytes),
 	}
 end
 

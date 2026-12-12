@@ -3,6 +3,8 @@
 #include "../third_party/steam/isteamnetworkingutils.h"
 
 #include <ws2tcpip.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -15,6 +17,7 @@ namespace {
 
 constexpr int kVirtualPort = 731;
 constexpr int kReceiveBatch = 32;
+constexpr int32_t kSteamSendRateBytesPerSec = 524288;
 constexpr const char *kJoinArgument = "+realms_join steam:1:";
 constexpr int kJoinCallbackId = 337;
 constexpr int kPresenceCallbackId = 336;
@@ -315,11 +318,13 @@ bool initialize_steam(char *error, int capacity) {
     return true;
 }
 
-SteamNetworkingConfigValue_t status_callback_option() {
-    SteamNetworkingConfigValue_t option{};
-    option.SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged,
-                  reinterpret_cast<void *>(connection_status));
-    return option;
+std::array<SteamNetworkingConfigValue_t, 3> connection_options() {
+    std::array<SteamNetworkingConfigValue_t, 3> options{};
+    options[0].SetPtr(k_ESteamNetworkingConfig_Callback_ConnectionStatusChanged,
+                      reinterpret_cast<void *>(connection_status));
+    options[1].SetInt32(k_ESteamNetworkingConfig_SendRateMin, kSteamSendRateBytesPerSec);
+    options[2].SetInt32(k_ESteamNetworkingConfig_SendRateMax, kSteamSendRateBytesPerSec);
+    return options;
 }
 
 } // namespace
@@ -349,8 +354,8 @@ int RealmsRuntime_SteamStartHost(int password_required, char *error, int error_c
         return 1;
     if (!g_bridge.start_host(password_required != 0, error, error_capacity))
         return 0;
-    const SteamNetworkingConfigValue_t option = status_callback_option();
-    g_listen = g_steam.sockets->CreateListenSocketP2P(kVirtualPort, 1, &option);
+    const auto options = connection_options();
+    g_listen = g_steam.sockets->CreateListenSocketP2P(kVirtualPort, static_cast<int>(options.size()), options.data());
     if (g_listen == 0) {
         g_bridge.stop_host("Realms host failed");
         write_error(error, error_capacity, "Steam could not create the Realms P2P listener");
@@ -394,8 +399,9 @@ int RealmsRuntime_SteamConnect(const char *steam_id, const char *game_peer_id, i
     g_bridge.clear_client_events();
     SteamNetworkingIdentity identity{};
     identity.SetSteamID64(target);
-    const SteamNetworkingConfigValue_t option = status_callback_option();
-    const HSteamNetConnection handle = g_steam.sockets->ConnectP2P(identity, kVirtualPort, 1, &option);
+    const auto options = connection_options();
+    const HSteamNetConnection handle =
+        g_steam.sockets->ConnectP2P(identity, kVirtualPort, static_cast<int>(options.size()), options.data());
     if (!handle) {
         write_error(error, error_capacity, "Steam could not start the P2P connection");
         return 0;
@@ -430,6 +436,46 @@ int RealmsRuntime_SteamStatus(RealmsSteamStatus *output, char *error, int error_
     output->sent_bytes = stats.sent_bytes;
     output->received_bytes = stats.received_bytes;
     output->dropped_datagrams = stats.dropped_datagrams;
+    output->realtime_connections = 0;
+    output->max_ping_ms = -1;
+    output->min_local_quality = -1.0f;
+    output->min_remote_quality = -1.0f;
+    output->pending_unreliable_bytes = 0;
+    output->pending_reliable_bytes = 0;
+    output->max_queue_time_us = 0;
+    output->min_send_rate_bytes = 0;
+    g_bridge.for_each_connected_link([&](uint64_t link) {
+        if (link > UINT32_MAX)
+            return;
+        SteamNetConnectionRealTimeStatus_t realtime{};
+        if (g_steam.sockets->GetConnectionRealTimeStatus(static_cast<HSteamNetConnection>(link), &realtime, 0,
+                                                         nullptr) != k_EResultOK)
+            return;
+        ++output->realtime_connections;
+        if (realtime.m_nPing >= 0)
+            output->max_ping_ms =
+                output->max_ping_ms < 0 ? realtime.m_nPing : (std::max)(output->max_ping_ms, realtime.m_nPing);
+        if (realtime.m_flConnectionQualityLocal >= 0.0f)
+            output->min_local_quality = output->min_local_quality < 0.0f
+                                            ? realtime.m_flConnectionQualityLocal
+                                            : (std::min)(output->min_local_quality, realtime.m_flConnectionQualityLocal);
+        if (realtime.m_flConnectionQualityRemote >= 0.0f)
+            output->min_remote_quality =
+                output->min_remote_quality < 0.0f
+                    ? realtime.m_flConnectionQualityRemote
+                    : (std::min)(output->min_remote_quality, realtime.m_flConnectionQualityRemote);
+        if (realtime.m_cbPendingUnreliable > 0)
+            output->pending_unreliable_bytes += static_cast<uint64_t>(realtime.m_cbPendingUnreliable);
+        if (realtime.m_cbPendingReliable > 0)
+            output->pending_reliable_bytes += static_cast<uint64_t>(realtime.m_cbPendingReliable);
+        if (realtime.m_usecQueueTime > output->max_queue_time_us)
+            output->max_queue_time_us = realtime.m_usecQueueTime;
+        if (realtime.m_nSendRateBytesPerSecond > 0) {
+            const uint32_t rate = static_cast<uint32_t>(realtime.m_nSendRateBytesPerSecond);
+            output->min_send_rate_bytes =
+                output->min_send_rate_bytes == 0 ? rate : (std::min)(output->min_send_rate_bytes, rate);
+        }
+    });
     if (const BridgePeer *client = g_bridge.client_peer()) {
         SteamNetConnectionInfo_t info{};
         if (g_steam.sockets->GetConnectionInfo(static_cast<HSteamNetConnection>(client->link), &info))
@@ -549,8 +595,11 @@ void RealmsRuntime_SteamShutdown() {
     char error[256]{};
     if (!RealmsRuntime_SteamPublishTarget("", error, sizeof(error)))
         push_runtime_event(REALMS_RUNTIME_EVENT_ERROR, REALMS_RUNTIME_ERROR_SEND, 0, 0, error);
-    g_running.store(false, std::memory_order_release);
-    g_bridge.wake().notify_one();
+    {
+        std::lock_guard<std::mutex> lock(g_bridge.mutex());
+        g_running.store(false, std::memory_order_release);
+        g_bridge.wake().notify_all();
+    }
     if (g_worker.joinable())
         g_worker.join();
     std::lock_guard<std::mutex> lock(g_bridge.mutex());

@@ -292,6 +292,14 @@ local function availability(value)
 	return AVAILABILITY[value] or tostring(value)
 end
 
+local function format_quality(value)
+	if type(value) ~= "number" or value < 0 then
+		return "n/a"
+	end
+
+	return string.format("%.0f%%", math.min(math.max(value, 0), 1) * 100)
+end
+
 function Steam.status_lines()
 	if not local_id then
 		return {"steam=unavailable"}
@@ -303,9 +311,37 @@ function Steam.status_lines()
 		return {"steam_error=" .. status_error}
 	end
 
-	return {
-		string.format("steam=%s relay=%s listening=%s connections=%d sent=%s received=%s drops=%d", availability(status.authentication), availability(status.relay), tostring(status.listening), status.connections, StatusFormat.bytes(status.sent_bytes), StatusFormat.bytes(status.received_bytes), status.dropped_datagrams),
-	}
+	local line = string.format(
+		"steam=%s relay=%s listening=%s connections=%d sent=%s received=%s drops=%d",
+		availability(status.authentication),
+		availability(status.relay),
+		tostring(status.listening),
+		status.connections,
+		StatusFormat.bytes(status.sent_bytes),
+		StatusFormat.bytes(status.received_bytes),
+		status.dropped_datagrams
+	)
+
+	if status.realtime_connections and status.realtime_connections > 0 then
+		local ping_text = status.max_ping_ms and status.max_ping_ms >= 0 and (tostring(status.max_ping_ms) .. "ms") or "n/a"
+		local queue_ms = (status.max_queue_time_us or 0) / 1000
+		local rate_text = status.min_send_rate_bytes and status.min_send_rate_bytes > 0
+			and (StatusFormat.bytes(status.min_send_rate_bytes) .. "/s") or "n/a"
+
+		line = string.format(
+			"%s sdr_ping=%s quality=%s/%s pending=%s/%s queue=%.1fms rate=%s",
+			line,
+			ping_text,
+			format_quality(status.min_local_quality),
+			format_quality(status.min_remote_quality),
+			StatusFormat.bytes(status.pending_unreliable_bytes or 0),
+			StatusFormat.bytes(status.pending_reliable_bytes or 0),
+			queue_ms,
+			rate_text
+		)
+	end
+
+	return {line}
 end
 
 return Steam
