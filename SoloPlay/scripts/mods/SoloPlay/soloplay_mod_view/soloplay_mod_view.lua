@@ -10,7 +10,7 @@ local ViewElementInputLegend = require("scripts/ui/view_elements/view_element_in
 local ViewElementGrid = require("scripts/ui/view_elements/view_element_grid/view_element_grid")
 local Dropdown = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/dropdown")
 local DifficultySelector = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/difficulty_selector")
-local SoloPlaySettings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
+local SoloPlaySettings = mod.settings
 local make_options = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/make_options")
 local definitions = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/soloplay_mod_view_definitions")
 local blueprints = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/soloplay_mod_view/soloplay_mod_view_blueprints")
@@ -81,6 +81,7 @@ SoloPlayModView._build_dropdown_definition = function (self, id)
 end
 
 SoloPlayModView.on_enter = function (self)
+	SoloPlaySettings.refresh()
 	SoloPlayModView.super.on_enter(self)
 
 	self:_setup_input_legend()

@@ -16,6 +16,7 @@ local UISoundEvents = require("scripts/settings/ui/ui_sound_events")
 local WwiseGameSyncSettings = require("scripts/settings/wwise_game_sync/wwise_game_sync_settings")
 local ExpeditionLevelsLoader = require("scripts/loading/loaders/expedition_levels_loader")
 local SoloPlaySettings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
+mod.settings = SoloPlaySettings
 
 if mod:get("havoc_circumstances") == nil then
 	local first, second = mod:get("havoc_circumstance1"), mod:get("havoc_circumstance2")
@@ -117,6 +118,7 @@ local function shared_difficulty_context(mission_name)
 end
 
 mod.gen_normal_mission_context = function ()
+	SoloPlaySettings.refresh()
 	local mission_name = mod:get("choose_mission")
 	if not SoloPlaySettings.loc.missions[mission_name] then
 		mission_name = SoloPlaySettings.order.missions[1]
@@ -136,6 +138,7 @@ mod.gen_normal_mission_context = function ()
 end
 
 mod.gen_mortis_mission_context = function ()
+	SoloPlaySettings.refresh()
 	local island = mod:get("choose_mortis_island")
 	mod:set("_horde_selected_island", SoloPlaySettings.loc.mortis_islands[island] and island or "")
 	return shared_difficulty_context("psykhanium")
@@ -148,6 +151,7 @@ mod.gen_expedition_mission_context = function ()
 end
 
 mod.gen_havoc_mission_context = function ()
+	SoloPlaySettings.refresh()
 	local raw_rank = mod:get("havoc_difficulty")
 	local rank = (type(raw_rank) == "number" and raw_rank == raw_rank and raw_rank >= 1 and raw_rank < math.huge and raw_rank == math.floor(raw_rank))
 			and raw_rank
@@ -284,7 +288,11 @@ mod:hook(PacingManager, "init", function (func, self, world, nav_world, level_se
 	if not is_havoc then
 		if Managers.mechanism and Managers.mechanism._mechanism and Managers.mechanism._mechanism._mechanism_data then
 			local mechanism_data = Managers.mechanism._mechanism._mechanism_data
-			local pacing_override = SoloPlaySettings.pacing_override[mechanism_data.mission_name]
+			local mission_name = mechanism_data.mission_name
+			if mission_name and not SoloPlaySettings.loc.missions[mission_name] and MissionTemplates[mission_name] then
+				SoloPlaySettings.refresh()
+			end
+			local pacing_override = SoloPlaySettings.pacing_override[mission_name]
 			if pacing_override and PacingTemplates[pacing_override] then
 				local template = PacingTemplates[pacing_override]
 				local game_mode_settings = Managers.state.game_mode:settings()
@@ -341,14 +349,15 @@ mod:hook(ExpeditionLevelsLoader, "is_loading_done", function (func, self)
 end)
 
 local context_generators = {
-	normal = mod.gen_normal_mission_context,
-	mortis = mod.gen_mortis_mission_context,
-	havoc = mod.gen_havoc_mission_context,
-	expedition = mod.gen_expedition_mission_context,
+	normal = "gen_normal_mission_context",
+	mortis = "gen_mortis_mission_context",
+	havoc = "gen_havoc_mission_context",
+	expedition = "gen_expedition_mission_context",
 }
 
 local function prepare_mission(mode)
-	local mission_context = (context_generators[mode] or context_generators.normal)()
+	local generator_name = context_generators[mode] or context_generators.normal
+	local mission_context = mod[generator_name]()
 	local mission_name = mission_context.mission_name
 	return mission_context, MissionTemplates[mission_name].mechanism_name
 end

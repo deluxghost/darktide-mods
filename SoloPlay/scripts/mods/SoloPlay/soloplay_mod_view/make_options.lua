@@ -1,5 +1,5 @@
 local mod = get_mod("SoloPlay")
-local settings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
+local settings = mod.settings
 local flags = require("scripts/settings/expeditions/expedition_mission_flags")
 
 local options = {}
