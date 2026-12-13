@@ -11,7 +11,9 @@ local TextInputUtils = dmf:io_dofile("dmf/scripts/mods/dmf/modules/ui/options/te
 
 local POPUP_HEIGHT = 800
 local OVERLAY_Z = 200
-local FOCUS_ITEMS = { "seed_input", "close_button" }
+local DEFAULT_TAB_LAST_OPENED = ""
+local DEFAULT_TAB_MAX_VISIBLE_OPTIONS = 6
+local FOCUS_ITEMS = { "seed_input", "default_tab_dropdown", "close_button" }
 
 local function finish_editing(content)
 	content.is_writing = false
@@ -225,7 +227,7 @@ local function build_popup_widgets(view)
 				pass_type = "text",
 				style_id = "text",
 				value_id = "text",
-				value = Localize("loc_soloplay_mission_options"),
+				value = Localize("loc_soloplay_options"),
 				style = title_style,
 			},
 		}, "options_popup_title")
@@ -242,6 +244,19 @@ local function build_popup_widgets(view)
 				style = label_style,
 			},
 		}, "options_popup_seed_label")
+	)
+
+	local default_tab_label = UIWidget.init(
+		"options_popup_default_tab_label",
+		UIWidget.create_definition({
+			{
+				pass_type = "text",
+				style_id = "text",
+				value_id = "text",
+				value = mod:localize("default_tab"),
+				style = label_style,
+			},
+		}, "options_popup_default_tab_label")
 	)
 
 	local max_length = mod.mission_seed and mod.mission_seed.MAX_LENGTH or 24
@@ -307,9 +322,28 @@ local function build_popup_widgets(view)
 		title = title,
 		seed_label = seed_label,
 		seed_input = seed_input,
+		default_tab_label = default_tab_label,
 		close_button = close_button,
 		description = description,
 	}
+end
+
+local function build_default_tab_options(view)
+	local options = {
+		{
+			id = DEFAULT_TAB_LAST_OPENED,
+			display_name = mod:localize("default_tab_last_opened"),
+		},
+	}
+	for _, id in ipairs(view._tabs or {}) do
+		local tab_widget = view._widgets_by_name and view._widgets_by_name["tab_" .. id]
+		local display_name = tab_widget and tab_widget.content and tab_widget.content.text or id
+		options[#options + 1] = {
+			id = id,
+			display_name = display_name,
+		}
+	end
+	return options
 end
 
 local function cursor_in_node(view, input, node_name)
@@ -339,7 +373,7 @@ local function cursor_in_band(view, input)
 	return cursor_pos[2] >= band_top and cursor_pos[2] <= band_top + POPUP_HEIGHT
 end
 
-return function (View, defs)
+return function (View, defs, Dropdown)
 	local nodes = defs.scenegraph_definition
 	nodes.options_popup_area = {
 		parent = "canvas",
@@ -376,6 +410,27 @@ return function (View, defs)
 		size = { 420, 52 },
 		position = { 410, 40, 0 },
 	}
+	nodes.options_popup_default_tab_row = {
+		parent = "options_popup_area",
+		horizontal_alignment = "left",
+		vertical_alignment = "top",
+		size = { 790, 52 },
+		position = { 40, 120, 0 },
+	}
+	nodes.options_popup_default_tab_label = {
+		parent = "options_popup_area",
+		horizontal_alignment = "left",
+		vertical_alignment = "top",
+		size = { 360, 52 },
+		position = { 40, 120, 0 },
+	}
+	nodes.options_popup_default_tab_dropdown = {
+		parent = "options_popup_area",
+		horizontal_alignment = "left",
+		vertical_alignment = "top",
+		size = { 420, 52 },
+		position = { 410, 120, 0 },
+	}
 	nodes.options_popup_description = {
 		parent = "options_popup_area",
 		horizontal_alignment = "right",
@@ -391,11 +446,148 @@ return function (View, defs)
 		position = { 0, 330, 0 },
 	}
 
+	function View:_resolve_default_tab()
+		local value = mod:get("default_tab")
+		if value == nil or value == DEFAULT_TAB_LAST_OPENED then
+			return DEFAULT_TAB_LAST_OPENED
+		end
+		if type(value) == "string" and table.find(self._tabs, value) then
+			return value
+		end
+		mod:set("default_tab", DEFAULT_TAB_LAST_OPENED)
+		return DEFAULT_TAB_LAST_OPENED
+	end
+
+	function View:_resolve_last_opened_tab()
+		local value = mod:get("last_opened_tab")
+		if value == nil or value == "" then
+			return nil
+		end
+		if type(value) == "string" and table.find(self._tabs, value) then
+			return value
+		end
+		mod:set("last_opened_tab", "")
+		return nil
+	end
+
+	function View:_resolve_initial_page()
+		local default_tab = self:_resolve_default_tab()
+		if self._initial_page and table.find(self._tabs, self._initial_page) then
+			return self._initial_page
+		end
+		if default_tab ~= DEFAULT_TAB_LAST_OPENED then
+			return default_tab
+		end
+		return self:_resolve_last_opened_tab() or self._tabs[1] or "normal"
+	end
+
+	function View:_set_options_popup_dropdown_open(open)
+		local is_open = open == true
+		self._options_popup_dropdown_open = is_open
+		local dropdown = self._options_popup_widgets and self._options_popup_widgets.default_tab_dropdown
+		if dropdown then
+			local c = dropdown.content
+			c.exclusive_focus = is_open
+			c.hotspot.is_selected = is_open
+			dropdown.offset[3] = is_open and (OVERLAY_Z + 20) or (OVERLAY_Z + 6)
+			if not is_open then
+				c.drag_active = nil
+				c.drag_previously_active = nil
+				c.scroll_add = nil
+				if c.scrollbar_hotspot then
+					c.scrollbar_hotspot.on_pressed = false
+					c.scrollbar_hotspot.on_released = false
+					c.scrollbar_hotspot.is_held = false
+					c.scrollbar_hotspot._input_pressed = false
+				end
+			end
+		end
+	end
+
+	function View:_rebuild_options_popup_default_tab_dropdown()
+		local widgets = self._options_popup_widgets
+		if not widgets then
+			return
+		end
+		if widgets.default_tab_dropdown and self._options_popup_renderer then
+			UIWidget.destroy(self._options_popup_renderer, widgets.default_tab_dropdown)
+			widgets.default_tab_dropdown = nil
+		end
+
+		self._options_popup_default_tab = self:_resolve_default_tab()
+		local node = defs.scenegraph_definition.options_popup_default_tab_dropdown
+		local size = node.size
+		local options = build_default_tab_options(self)
+		local num_options = #options
+		local num_visible_options = math.min(num_options, DEFAULT_TAB_MAX_VISIBLE_OPTIONS)
+		local pass_templates = Dropdown.passes(size[1], size[2], math.max(1, num_visible_options), false, size[1])
+		local widget = UIWidget.init(
+			"options_popup_default_tab_dropdown",
+			UIWidget.create_definition(pass_templates, "options_popup_default_tab_dropdown", nil, size)
+		)
+		local content = widget.content
+		local options_by_id = {}
+		for index, opt in ipairs(options) do
+			options_by_id[opt.id] = opt
+			opt.index = index
+		end
+
+		local entry = {
+			id = "options_popup_default_tab",
+			get_function = function ()
+				return self._options_popup_default_tab
+			end,
+			on_activated = function (value)
+				self._options_popup_default_tab = value
+				mod:set("default_tab", value)
+			end,
+			is_focused = function ()
+				return self._options_popup_dropdown_open == true
+			end,
+			on_close = function ()
+				self:_set_options_popup_dropdown_open(false)
+			end,
+		}
+
+		local current_opt = options_by_id[self._options_popup_default_tab] or options[1]
+		content.text = ""
+		content.value_text = current_opt and current_opt.display_name or ""
+		content.selected_index = current_opt and current_opt.index or 1
+		content.entry = entry
+		content.size = table.clone(size)
+		content.area_width = size[1]
+		content.grow_downwards = true
+		content.num_visible_options = num_visible_options
+		content.options_by_id = options_by_id
+		content.options = options
+		content.hotspot.use_is_focused = true
+		content.hotspot.pressed_callback = function ()
+			local seed_content = widgets.seed_input.content
+			if seed_content.is_writing then
+				restore_selected_text(seed_content)
+				finish_editing(seed_content)
+				self:_save_options_popup_seed()
+			end
+			self:_set_options_popup_dropdown_open(not self._options_popup_dropdown_open)
+		end
+
+		content.area_length = size[2] * num_visible_options
+		local scroll_length = math.max(size[2] * num_options - content.area_length, 0)
+		content.scroll_length = scroll_length
+		content.thumb_disabled = scroll_length <= 0
+		content.scroll_amount = scroll_length > 0 and size[2] / scroll_length or 0
+
+		widget.offset[3] = OVERLAY_Z + 6
+		widgets.default_tab_dropdown = widget
+	end
+
 	function View:_setup_options_popup()
 		self._options_popup_open = false
+		self._options_popup_dropdown_open = false
 		self._options_popup_focus_index = 1
 		self._options_popup_widgets = build_popup_widgets(self)
 		self._saved_mission_seed = mod:get("mission_seed") or ""
+		self._options_popup_default_tab = self:_resolve_default_tab()
 
 		local ui_manager = Managers.ui
 		local uid = "soloplay_options_popup_" .. string.gsub(tostring(self), "table: ", "")
@@ -465,6 +657,8 @@ return function (View, defs)
 		end
 		self._saved_mission_seed = value
 		self._options_popup_focus_index = 1
+		self:_set_options_popup_dropdown_open(false)
+		self:_rebuild_options_popup_default_tab_dropdown()
 		local content = self._options_popup_widgets.seed_input.content
 		finish_editing(content)
 		set_input_value(content, value)
@@ -478,15 +672,19 @@ return function (View, defs)
 			return
 		end
 		local widgets = self._options_popup_widgets
+		self:_set_options_popup_dropdown_open(false)
 		local content = widgets.seed_input.content
 		restore_selected_text(content)
 		finish_editing(content)
 		self:_save_options_popup_seed()
 		for _, key in ipairs(FOCUS_ITEMS) do
-			local hot = widgets[key].content.hotspot
-			hot.is_focused = false
-			hot.is_selected = false
-			hot.is_hover = false
+			local w = widgets[key]
+			if w and w.content and w.content.hotspot then
+				local hot = w.content.hotspot
+				hot.is_focused = false
+				hot.is_selected = false
+				hot.is_hover = false
+			end
 		end
 		self._options_popup_open = false
 		self._eat_click = true
@@ -500,6 +698,10 @@ return function (View, defs)
 	function View:_handle_options_popup_back()
 		if not self._options_popup_open then
 			return false
+		end
+		if self._options_popup_dropdown_open then
+			self:_set_options_popup_dropdown_open(false)
+			return true
 		end
 		local content = self._options_popup_widgets.seed_input.content
 		if content.is_writing then
@@ -520,8 +722,30 @@ return function (View, defs)
 		local widgets = self._options_popup_widgets
 		local content = widgets.seed_input.content
 		local input_hot = content.hotspot
+		local dropdown = widgets.default_tab_dropdown
+		local dropdown_hot = dropdown and dropdown.content.hotspot
 		local close_hot = widgets.close_button.content.hotspot
 		local pointer = self:_using_pointer_navigation()
+
+		if self._options_popup_dropdown_open and dropdown then
+			Dropdown.update(self, dropdown, input)
+			input_hot.is_focused = false
+			input_hot.is_selected = false
+			close_hot.is_focused = false
+			close_hot.is_selected = false
+			if dropdown_hot then
+				dropdown_hot.is_focused = not pointer
+				dropdown_hot.is_selected = not pointer or self._options_popup_dropdown_open
+			end
+			widgets.description.content.text = mod:localize("default_tab_description")
+			widgets.description.content.visible = true
+			self:_save_options_popup_seed()
+			return true
+		end
+
+		if dropdown then
+			Dropdown.update(self, dropdown, content.is_writing and input:null_service() or input)
+		end
 
 		if content.is_writing then
 			if pointer and input:get("left_pressed") and not input_hot.is_hover then
@@ -541,21 +765,50 @@ return function (View, defs)
 					self._options_popup_focus_index = math.max(1, self._options_popup_focus_index - 1)
 				elseif input:get("navigate_down_continuous") then
 					self._options_popup_focus_index = math.min(#FOCUS_ITEMS, self._options_popup_focus_index + 1)
+				elseif
+					FOCUS_ITEMS[self._options_popup_focus_index] == "default_tab_dropdown"
+					and dropdown
+					and input:get("confirm_pressed")
+				then
+					self:_play_sound(UISoundEvents.default_click)
+					self:_set_options_popup_dropdown_open(true)
+					return true
 				end
 			end
 		end
 
-		local input_focused = not pointer and FOCUS_ITEMS[self._options_popup_focus_index] == "seed_input"
-		local close_focused = not pointer and FOCUS_ITEMS[self._options_popup_focus_index] == "close_button"
+		local focus_item = FOCUS_ITEMS[self._options_popup_focus_index]
+		local input_focused = not pointer and focus_item == "seed_input"
+		local dropdown_focused = not pointer and focus_item == "default_tab_dropdown"
+		local close_focused = not pointer and focus_item == "close_button"
 		input_hot.is_focused = input_focused
 		input_hot.is_selected = input_focused or content.is_writing
+		if dropdown_hot then
+			dropdown_hot.is_focused = dropdown_focused
+			dropdown_hot.is_selected = dropdown_focused or self._options_popup_dropdown_open
+		end
 		close_hot.is_focused = close_focused
 		close_hot.is_selected = close_focused
 
-		local show_desc = input_focused
+		local show_tab_desc = dropdown_focused
+			or self._options_popup_dropdown_open
+			or (
+				pointer
+				and dropdown_hot
+				and (dropdown_hot.is_hover or cursor_in_node(self, input, "options_popup_default_tab_row"))
+			)
+		local show_seed_desc = input_focused
 			or content.is_writing
 			or (pointer and (input_hot.is_hover or cursor_in_node(self, input, "options_popup_seed_row")))
-		widgets.description.content.visible = show_desc
+		if show_tab_desc then
+			widgets.description.content.text = mod:localize("default_tab_description")
+			widgets.description.content.visible = true
+		elseif show_seed_desc then
+			widgets.description.content.text = mod:localize("mission_seed_description")
+			widgets.description.content.visible = true
+		else
+			widgets.description.content.visible = false
+		end
 
 		self:_save_options_popup_seed()
 		return true
@@ -571,7 +824,11 @@ return function (View, defs)
 		end
 		local widgets = self._options_popup_widgets
 		local popup_input = self._input_disabled and input:null_service() or input
-		UIRenderer.begin_pass(renderer, self._ui_scenegraph, popup_input, dt, self._render_settings)
+		local dropdown = widgets.default_tab_dropdown
+		local base_input = self._options_popup_dropdown_open and input:null_service() or popup_input
+		local dropdown_input = self:_using_pointer_navigation() and popup_input or input:null_service()
+
+		UIRenderer.begin_pass(renderer, self._ui_scenegraph, base_input, dt, self._render_settings)
 		UIWidget.draw(widgets.screen_dim, renderer)
 		UIWidget.draw(widgets.popup_background, renderer)
 		UIWidget.draw(widgets.edge_top, renderer)
@@ -579,10 +836,17 @@ return function (View, defs)
 		UIWidget.draw(widgets.title, renderer)
 		UIWidget.draw(widgets.seed_label, renderer)
 		UIWidget.draw(widgets.seed_input, renderer)
+		UIWidget.draw(widgets.default_tab_label, renderer)
 		UIWidget.draw(widgets.close_button, renderer)
 		if widgets.description.content.visible then
 			UIWidget.draw(widgets.description, renderer)
 		end
 		UIRenderer.end_pass(renderer)
+
+		if dropdown then
+			UIRenderer.begin_pass(renderer, self._ui_scenegraph, dropdown_input, dt, self._render_settings)
+			UIWidget.draw(dropdown, renderer)
+			UIRenderer.end_pass(renderer)
+		end
 	end
 end

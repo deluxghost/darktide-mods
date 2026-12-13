@@ -216,6 +216,24 @@ local localization = {
 		["zh-cn"] = "当前无法获取任务种子。",
 		["zh-tw"] = "目前無法取得任務種子。",
 	},
+	default_tab = {
+		en = "Default Tab",
+		["zh-cn"] = "默认标签页",
+		["zh-tw"] = "預設分頁",
+	},
+	default_tab_last_opened = {
+		en = "Last Opened",
+		["zh-cn"] = "上次打开",
+		["zh-tw"] = "上次開啟",
+	},
+	default_tab_description = {
+		en = "Choose which tab opens by default when opening the Local Game view.\n"
+			.. "Choose Last Opened to automatically return to your most recently used tab.",
+		["zh-cn"] = "选择打开本地游戏界面时默认显示的标签页。\n"
+			.. "选择“上次打开”会自动回到你最近一次使用的标签页。",
+		["zh-tw"] = "選擇開啟本機遊戲介面時預設顯示的分頁。\n"
+			.. "選擇「上次開啟」會自動回到你最近一次使用的分頁。",
+	},
 	button_start_mortis = {
 		en = "Start Mortis Trials",
 		["zh-cn"] = "开始死灵试炼",
@@ -557,10 +575,10 @@ local native_localization = {
 		ru = "Прокрутить условия",
 		["zh-tw"] = "捲動浩劫條件",
 	},
-	loc_soloplay_mission_options = {
-		en = "Mission Options",
-		["zh-cn"] = "任务选项",
-		["zh-tw"] = "任務選項",
+	loc_soloplay_options = {
+		en = "Local Game Options",
+		["zh-cn"] = "本地游戏选项",
+		["zh-tw"] = "本機遊戲選項",
 	},
 }
 

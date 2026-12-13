@@ -64,7 +64,7 @@ end
 function Dropdown.update(view, widget, input)
 	local c, style = widget.content, widget.style
 	local entry, options = c.entry, c.options
-	local focused = view._selected_setting == widget
+	local focused = entry.is_focused and entry.is_focused() or (view._selected_setting == widget)
 	local cursor = view:_using_pointer_navigation()
 	c.using_cursor_navigation = cursor
 	local value = entry.get_function()
@@ -128,6 +128,13 @@ function Dropdown.update(view, widget, input)
 			style[text_id].default_color = checked and OPTION_SELECTED_COLOR or OPTION_DEFAULT_COLOR
 		end
 	end
+	local function close_dropdown()
+		if entry.on_close then
+			entry.on_close()
+		else
+			view:_set_exclusive_focus_on_setting(nil)
+		end
+	end
 	if pick then
 		if entry.multi then
 			local selection = table.clone(value)
@@ -140,14 +147,14 @@ function Dropdown.update(view, widget, input)
 			entry.on_activated(selection)
 		else
 			entry.on_activated(pick.id)
-			view:_set_exclusive_focus_on_setting(nil)
+			close_dropdown()
 		end
 	elseif
 		focused
 		and input:get("left_pressed")
 		and not (hovered or c.hotspot.is_hover or c.scrollbar_hotspot.is_hover or c.drag_active)
 	then
-		view:_set_exclusive_focus_on_setting(nil)
+		close_dropdown()
 	end
 end
 

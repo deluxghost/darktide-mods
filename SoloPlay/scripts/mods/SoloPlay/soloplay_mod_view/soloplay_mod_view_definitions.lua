@@ -653,7 +653,7 @@ return {
 		{
 			input_action = "hotkey_menu_special_1",
 			on_pressed_callback = "cb_on_open_options_popup",
-			display_name = "loc_soloplay_mission_options",
+			display_name = "loc_soloplay_options",
 			alignment = "right_alignment",
 			visibility_function = function (parent)
 				return not parent._options_popup_open

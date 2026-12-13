@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.7.4
+
+- Added a Default Tab option in Local Game Options (defaults to Last Opened)
+- Fixed missions registered after SoloPlay loads falling back to the Shooting Range
+
 ## 2.7.3
 
 - Fixed a crash when loading into a mission with Mission Brief enabled

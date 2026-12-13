@@ -88,7 +88,7 @@ return function (View, defs, settings, blueprints, Dropdown, DifficultySelector)
 	attach_tab_bar(View)
 	attach_navigation(View, settings, DifficultySelector)
 	attach_tooltip(View, defs)
-	attach_options_popup(View, defs)
+	attach_options_popup(View, defs, Dropdown)
 
 	function View:_setup_pages()
 		local widgets = self._widgets_by_name
@@ -165,8 +165,7 @@ return function (View, defs, settings, blueprints, Dropdown, DifficultySelector)
 			set_custom_tab_elements_active(ctx, false)
 		end
 
-		local initial = self._initial_page and table.find(self._tabs, self._initial_page) and self._initial_page
-			or "normal"
+		local initial = self:_resolve_initial_page()
 		self:_select_page(initial)
 	end
 
@@ -271,6 +270,7 @@ return function (View, defs, settings, blueprints, Dropdown, DifficultySelector)
 		end
 
 		self._page = id
+		mod:set("last_opened_tab", id)
 		self:_set_exclusive_focus_on_setting(nil)
 		self._nav_index = 1
 
