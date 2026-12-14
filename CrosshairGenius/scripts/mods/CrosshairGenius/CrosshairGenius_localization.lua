@@ -80,6 +80,18 @@ return {
 		en = "Open",
 		["zh-cn"] = "打开",
 	},
+	open_workbench_keybind = {
+		en = "Crosshair Workbench Keybind",
+		["zh-cn"] = "准星工作台快捷键",
+	},
+	open_workbench_keybind_description = {
+		en = "Crosshair Workbench can also be opened with the \"/crosshairgenius\" command.",
+		["zh-cn"] = "准星工作台也可以通过“/crosshairgenius”命令打开。",
+	},
+	cmd_open_workbench = {
+		en = "Open the Crosshair Genius workbench.",
+		["zh-cn"] = "打开准星专家工作台。",
+	},
 	crosshair_genius_incompatible_crosshair_remap = {
 		en = "Crosshair Genius is incompatible with Crosshair Remap. Please uninstall Crosshair Remap.",
 		["zh-cn"] = "Crosshair Genius 不兼容 Crosshair Remap，请卸载 Crosshair Remap。",

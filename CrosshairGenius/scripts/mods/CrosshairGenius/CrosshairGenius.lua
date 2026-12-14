@@ -304,6 +304,18 @@ end
 
 mod.open_start_view = open_crosshair_genius_start_view
 
+mod.keybind_open_start_view = function ()
+	local ui_manager = Managers and Managers.ui
+
+	if not ui_manager or ui_manager:chat_using_input() or ui_manager:has_active_view() or ui_manager:handling_popups() then
+		return
+	end
+
+	mod.open_start_view()
+end
+
+mod:command("crosshairgenius", mod:localize("cmd_open_workbench"), mod.open_start_view)
+
 mod.on_all_mods_loaded = function ()
 	load_all_requested_packages()
 
