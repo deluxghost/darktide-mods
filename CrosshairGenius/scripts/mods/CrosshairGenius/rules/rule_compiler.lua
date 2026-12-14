@@ -285,7 +285,10 @@ RuleCompiler.matches_static = function (prepared_rule, context)
 			end
 
 			local supported = cond.capability == "charge" and eq.supports_charge == true
-				or cond.capability == "special_state" and eq.supports_special_state == true or false
+				or cond.capability == "overheat" and eq.supports_overheat == true
+				or cond.capability == "special_charges" and eq.supports_special_charges == true
+				or cond.capability == "special_state" and eq.supports_special_state == true
+				or false
 
 			if cond.mode == "supported" then
 				if not supported then

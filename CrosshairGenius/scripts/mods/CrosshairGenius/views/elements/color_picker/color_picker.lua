@@ -13,7 +13,7 @@ local copy_color = ColorUtils.copy
 local hsv_to_rgb = ColorUtils.hsv_to_rgb
 local rgb_to_hsv = ColorUtils.rgb_to_hsv
 
-local ViewElementColorPicker = class("ViewElementColorPicker", "ViewElementBase")
+local ViewElementColorPicker = class("ViewElementCrosshairGeniusColorPicker", "ViewElementBase")
 
 ViewElementColorPicker.init = function (self, parent, draw_layer, start_scale, context)
 	local has_alpha = context.entry.has_alpha

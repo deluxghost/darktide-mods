@@ -15,13 +15,15 @@ local function make_bucket_key(context)
 	local eq = context.equipment
 
 	return string.format(
-		"%s|%s|%s|%s|%s|%s|%s|%s",
+		"%s|%s|%s|%s|%s|%s|%s|%s|%s|%s",
 		tostring(context.archetype or ""),
 		tostring(eq and eq.category or ""),
 		tostring(eq and eq.family or ""),
 		tostring(eq and eq.mark or ""),
 		tostring(eq and eq.template ~= nil),
 		tostring(eq and eq.supports_charge == true),
+		tostring(eq and eq.supports_overheat == true),
+		tostring(eq and eq.supports_special_charges == true),
 		tostring(eq and eq.supports_special_state == true),
 		tostring(eq and eq.slot or "")
 	)

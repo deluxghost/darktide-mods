@@ -215,7 +215,11 @@ local definitions = {
 			if cond.mode ~= "supported" and cond.mode ~= "unsupported" then
 				return false, "Invalid capability mode."
 			end
-			if cond.capability ~= "charge" and cond.capability ~= "special_state" then
+			if cond.capability ~= "charge"
+				and cond.capability ~= "overheat"
+				and cond.capability ~= "special_charges"
+				and cond.capability ~= "special_state"
+			then
 				return false, "Invalid capability."
 			end
 
@@ -229,7 +233,10 @@ local definitions = {
 			end
 
 			local supported = cond.capability == "charge" and eq.supports_charge == true
-				or cond.capability == "special_state" and eq.supports_special_state == true or false
+				or cond.capability == "overheat" and eq.supports_overheat == true
+				or cond.capability == "special_charges" and eq.supports_special_charges == true
+				or cond.capability == "special_state" and eq.supports_special_state == true
+				or false
 
 			return cond.mode == "supported" and supported or cond.mode == "unsupported" and not supported
 		end,

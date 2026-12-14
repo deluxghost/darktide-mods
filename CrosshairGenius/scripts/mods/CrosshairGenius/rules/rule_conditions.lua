@@ -83,6 +83,8 @@ local CAPABILITY_MODE_ENTRIES = {
 
 local CAPABILITY_ENTRIES = {
 	{ id = "charge", localization_key = "crosshair_genius_cap_charge" },
+	{ id = "overheat", localization_key = "crosshair_genius_cond_overheat" },
+	{ id = "special_charges", localization_key = "crosshair_genius_cond_special_charges" },
 	{ id = "special_state", localization_key = "crosshair_genius_cap_special_state" },
 }
 

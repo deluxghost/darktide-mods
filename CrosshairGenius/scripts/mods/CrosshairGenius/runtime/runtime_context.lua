@@ -761,6 +761,8 @@ RuntimeContext.create = function ()
 			mark = nil,
 			slot = nil,
 			supports_charge = false,
+			supports_overheat = false,
+			supports_special_charges = false,
 			supports_special_state = false,
 			template = nil,
 			template_name = "",
@@ -1262,6 +1264,8 @@ RuntimeContext.begin_decision_frame = function (context, hud_element, crosshair_
 	equipment.family = cache.family
 	equipment.mark = cache.mark
 	equipment.supports_charge = cache.supports_charge
+	equipment.supports_overheat = cache.has_overheat == true
+	equipment.supports_special_charges = cache.max_special_charges ~= nil
 	equipment.supports_special_state = cache.supports_special_state
 
 	frame.slot_type = cache.slot_type
