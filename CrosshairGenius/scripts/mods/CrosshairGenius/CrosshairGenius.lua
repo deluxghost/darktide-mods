@@ -150,6 +150,7 @@ local builtin_components = {
 	mod.load_module("components/dot"),
 	mod.load_module("components/chevron"),
 	mod.load_module("components/cross"),
+	mod.load_module("components/x_cross"),
 	mod.load_module("components/assault"),
 	mod.load_module("components/spray_n_pray"),
 	mod.load_module("components/shotgun"),

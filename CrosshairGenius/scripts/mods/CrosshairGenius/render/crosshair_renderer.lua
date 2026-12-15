@@ -658,7 +658,12 @@ CrosshairRenderer.update = function (self, widget, context, decision, fit_bounds
 		local packages_ready = not are_packages_loaded or are_packages_loaded(instance.component.packages)
 
 		widget.content[instance.visibility_id] = visible and packages_ready
-		update_color(instance, widget, decision and decision:color(instance.category_id, instance.component_key) or nil)
+
+		local color = decision and decision:color(instance.category_id, instance.component_key)
+			or instance.base_properties and instance.base_properties.color
+			or nil
+
+		update_color(instance, widget, color)
 		if instance.component.update then
 			local disable_spread = instance.category_properties and instance.category_properties.enable_spread == false
 

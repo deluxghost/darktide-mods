@@ -15,7 +15,7 @@ local function clone_default(value)
 	return type(value) == "table" and table.clone(value) or value
 end
 
-local function fill_missing_properties(definitions, values)
+local function fill_missing_properties(definitions, values, default_overrides)
 	if type(definitions) ~= "table" or type(values) ~= "table" then
 		return
 	end
@@ -24,7 +24,11 @@ local function fill_missing_properties(definitions, values)
 		local property = definitions[i]
 
 		if values[property.id] == nil then
-			values[property.id] = clone_default(property.default_value)
+			if type(default_overrides) == "table" and default_overrides[property.id] ~= nil then
+				values[property.id] = clone_default(default_overrides[property.id])
+			else
+				values[property.id] = clone_default(property.default_value)
+			end
 		end
 	end
 end
@@ -83,19 +87,22 @@ CrosshairValidator.fill_missing_defaults = function (data, component_registry, d
 						if component_data.base_properties == nil then
 							component_data.base_properties = {}
 						end
-						if type(component_data.base_properties) == "table" then
-							fill_missing_properties(base_definitions, component_data.base_properties)
-						end
-
 						if component_data.properties == nil then
 							component_data.properties = {}
 						end
-						if type(component_data.properties) == "table" and component_registry
-							and type(reference) == "table" and valid_identifier(reference.source) and valid_identifier(reference.id)
-						then
-							local definition = component_registry:get(reference.source, reference.id)
 
-							if definition then
+						local definition = component_registry
+							and type(reference) == "table"
+							and valid_identifier(reference.source)
+							and valid_identifier(reference.id)
+							and component_registry:get(reference.source, reference.id)
+							or nil
+
+						if definition then
+							if type(component_data.base_properties) == "table" then
+								fill_missing_properties(base_definitions, component_data.base_properties, definition.default_base_properties)
+							end
+							if type(component_data.properties) == "table" then
 								fill_missing_properties(
 									mod.component_properties.component_property_definitions(definition),
 									component_data.properties
@@ -192,7 +199,13 @@ CrosshairValidator.repair_properties = function (data, component_registry)
 				local base_definitions = mod.component_properties.base_property_definitions(category.id)
 				local component_definitions = mod.component_properties.component_property_definitions(definition)
 
-				mod.component_properties.repair_values(base_definitions, component_data.base_properties, owner, repairs)
+				mod.component_properties.repair_values(
+					base_definitions,
+					component_data.base_properties,
+					owner,
+					repairs,
+					definition.default_base_properties
+				)
 				mod.component_properties.repair_values(component_definitions, component_data.properties, owner, repairs)
 			end
 		end

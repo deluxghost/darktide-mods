@@ -5,7 +5,7 @@ local PickerModalBase = mod.load_module("views/elements/picker_modal_base")
 local function create_virtual_document(entry)
 	local categories = mod.component_categories
 	local data = categories.create_crosshair_data("preview_" .. entry.id, entry.definition.display_name)
-	local base_properties = mod.component_properties.default_base_values(categories.crosshair, entry.definition.display_name)
+	local base_properties = mod.component_properties.default_base_values(categories.crosshair, entry.definition.display_name, entry.definition)
 	local properties = mod.component_properties.default_component_values(entry.definition)
 
 	data.categories[categories.crosshair].components[1] = {

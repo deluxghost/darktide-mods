@@ -282,7 +282,7 @@ CrosshairDocument.add_component = function (self, category_id, component_referen
 			source = source,
 			id = id,
 		},
-		base_properties = mod.component_properties.default_base_values(category_id, ""),
+		base_properties = mod.component_properties.default_base_values(category_id, "", component),
 		properties = mod.component_properties.default_component_values(component),
 	}
 

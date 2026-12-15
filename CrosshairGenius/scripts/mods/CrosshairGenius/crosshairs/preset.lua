@@ -26,7 +26,7 @@ Preset.component = function (id, properties, base_properties, category_id)
 
 	category_id = category_id or mod.component_categories.crosshair
 
-	local resolved_base_properties = mod.component_properties.default_base_values(category_id, "")
+	local resolved_base_properties = mod.component_properties.default_base_values(category_id, "", definition)
 	local resolved_properties = mod.component_properties.default_component_values(definition)
 
 	apply_overrides(resolved_base_properties, base_properties, string.format("%s:%s base_properties", SOURCE, id))

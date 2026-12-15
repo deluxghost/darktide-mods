@@ -349,6 +349,10 @@ return {
 		en = "Cross",
 		["zh-cn"] = "十字",
 	},
+	crosshair_genius_component_x_cross = {
+		en = "X-Cross",
+		["zh-cn"] = "X 形",
+	},
 	crosshair_genius_component_assault = {
 		en = Localize("loc_setting_crosshair_type_override_assault"),
 	},
@@ -379,7 +383,7 @@ return {
 	},
 	crosshair_genius_component_chevron = {
 		en = "Chevron",
-		["zh-cn"] = "倒 V 形",
+		["zh-cn"] = "V 形",
 	},
 
 	crosshair_genius_component_weapon_special = {
@@ -415,6 +419,10 @@ return {
 	crosshair_genius_property_instance_name = {
 		en = "Name",
 		["zh-cn"] = "名称",
+	},
+	crosshair_genius_property_initial_color = {
+		en = "Initial Color",
+		["zh-cn"] = "初始颜色",
 	},
 	crosshair_genius_property_unnamed_placeholder = {
 		en = "(Unnamed)",
@@ -463,6 +471,34 @@ return {
 	crosshair_genius_property_show_right = {
 		en = "Show Right",
 		["zh-cn"] = "显示右侧",
+	},
+	crosshair_genius_property_show_top_left = {
+		en = "Show Top-Left",
+		["zh-cn"] = "显示左上",
+	},
+	crosshair_genius_property_show_top_right = {
+		en = "Show Top-Right",
+		["zh-cn"] = "显示右上",
+	},
+	crosshair_genius_property_show_bottom_left = {
+		en = "Show Bottom-Left",
+		["zh-cn"] = "显示左下",
+	},
+	crosshair_genius_property_show_bottom_right = {
+		en = "Show Bottom-Right",
+		["zh-cn"] = "显示右下",
+	},
+	crosshair_genius_property_direction = {
+		en = "Direction",
+		["zh-cn"] = "朝向",
+	},
+	crosshair_genius_direction_up = {
+		en = "Up",
+		["zh-cn"] = "向上",
+	},
+	crosshair_genius_direction_down = {
+		en = "Down",
+		["zh-cn"] = "向下",
 	},
 	crosshair_genius_property_show_center = {
 		en = "Show Center",
@@ -807,8 +843,8 @@ return {
 		["zh-cn"] = "任意命中",
 	},
 	crosshair_genius_all_components = {
-		en = "Components: All",
-		["zh-cn"] = "组件：全部",
+		en = "Component Types: All",
+		["zh-cn"] = "组件类型：全部",
 	},
 
 	crosshair_genius_rule_action_set_crosshair = {

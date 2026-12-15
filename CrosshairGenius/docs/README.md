@@ -16,8 +16,9 @@ A component definition table takes these fields:
 - `display_name` (required): name shown in the editor and component picker.
 - `pass_template` (required): array of Darktide `UIWidget` passes. Give a unique `style_id` to every pass that changes color or geometry.
 - `property_definitions` (optional): array of editable properties shown in the editor. Defaults to `{}`.
+- `default_base_properties` (optional): table overriding default values for shared base properties such as `color`, `hide_on_special`, `hit_display_mode`, or `hit_match_types`. Cannot set `name`.
 - `update(instance, widget, properties, context)` (optional): called every frame to update size, offset, UV, or visibility.
-- `set_color(instance, widget, color)` (optional): called when a rule overrides the color. `color` is `{ a, r, g, b }` with values from `0` to `255`. If omitted, Crosshair Genius tints every pass that has a `style_id` and a `color` or `text_color` style field. When no color rule is active, original pass colors from `pass_template` are restored automatically.
+- `set_color(instance, widget, color)` (optional): called to apply the component's initial color or a rule color override. `color` is `{ a, r, g, b }` with values from `0` to `255`. If omitted, Crosshair Genius tints every pass that has a `style_id` and a `color` or `text_color` style field. Original pass colors from `pass_template` are restored before each color update.
 - `packages` (optional): array of Darktide package names needed by your textures. Crosshair Genius loads them and hides the component until they are ready.
 
 ### Writing `pass_template` and `update`
@@ -57,7 +58,7 @@ A preset only requires `id` and `display_name` (plus `categories` for its compon
 - `components` (optional, per category): array of component instances (default `{}`). Each instance contains:
   - `component`: `{ id = "<component_id>" }` for your own mod's components, or `{ source = "<ModFolderName>", id = "<component_id>" }` to reference another mod (`source = "CrosshairGenius"` for built-in components).
   - `base_properties` (optional): only include keys you want to change from their defaults:
-    - All categories: `name` (default `""`)
+    - All categories: `name` (default `""`), `color` (`{ a, r, g, b }` from `0` to `255`, default `UIHudSettings.color_tint_main_1` or the component's `default_base_properties.color`)
     - `crosshair`: `hide_on_special` (default `false`)
     - `hit_indicator`: `hit_display_mode` (`"any"`, `"show_matching"`, or `"hide_matching"`, default `"any"`) and `hit_match_types` (array of hit tag ids, default `{}`)
   - `properties` (optional): only include component property keys you want to change from their `default_value`.

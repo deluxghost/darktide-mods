@@ -162,10 +162,12 @@ return function (definitions)
 				end,
 			}
 		elseif property.type == "color" then
+			local default_value = mod.component_properties.resolve_default_value(property, property_context.default_overrides)
+
 			return {
 				widget_type = "color",
 				property_id = property.id,
-				default_value = property.default_value,
+				default_value = default_value,
 				display_name = property.display_name,
 				has_alpha = property.has_alpha ~= false,
 				get_function = function ()
@@ -189,9 +191,10 @@ return function (definitions)
 		}
 	end
 
-	Properties.component_base_property_context = function (self, category_id, component_data)
+	Properties.component_base_property_context = function (self, category_id, component_data, component)
 		return {
 			is_base_property = true,
+			default_overrides = component and component.default_base_properties or nil,
 			values = component_data.base_properties,
 			set = function (property_id, value)
 				return self._document:set_component_base_property(category_id, component_data, property_id, value)
@@ -279,7 +282,7 @@ return function (definitions)
 		end
 
 		local base_definitions = mod.component_properties.base_property_definitions(selection.category_id)
-		local base_context = self:_component_base_property_context(selection.category_id, component_data)
+		local base_context = self:_component_base_property_context(selection.category_id, component_data, component)
 
 		append_properties(self, layout, base_context, base_definitions)
 

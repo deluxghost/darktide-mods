@@ -1,4 +1,5 @@
 local mod = get_mod("CrosshairGenius")
+local UIHudSettings = require("scripts/settings/ui/ui_hud_settings")
 local Utils = mod.utils
 
 local ComponentProperties = {}
@@ -6,6 +7,7 @@ local valid_identifier = Utils.valid_identifier
 local finite_number = Utils.finite_number
 local valid_color = Utils.valid_color
 local NAME_PROPERTY_ID = "name"
+local COLOR_PROPERTY_ID = "color"
 local SUPPORTED_TYPES = {
 	boolean = true,
 	color = true,
@@ -20,6 +22,12 @@ local instance_properties = {
 		display_name = mod:localize("crosshair_genius_property_instance_name"),
 		type = "string",
 		default_value = "",
+	},
+	{
+		id = COLOR_PROPERTY_ID,
+		display_name = mod:localize("crosshair_genius_property_initial_color"),
+		type = "color",
+		default_value = table.clone(UIHudSettings.color_tint_main_1),
 	},
 }
 
@@ -156,6 +164,7 @@ local function validate_options(property)
 end
 
 ComponentProperties.name_property_id = NAME_PROPERTY_ID
+ComponentProperties.color_property_id = COLOR_PROPERTY_ID
 
 ComponentProperties.instance_property_definitions = function ()
 	return instance_properties
@@ -196,24 +205,86 @@ ComponentProperties.component_property_definitions = function (component)
 	return component.property_definitions
 end
 
-ComponentProperties.default_base_values = function (category_id, instance_name)
+ComponentProperties.resolve_default_value = function (property, default_overrides)
+	if type(default_overrides) == "table" and default_overrides[property.id] ~= nil then
+		return clone_value(default_overrides[property.id])
+	end
+
+	return clone_value(property.default_value)
+end
+
+ComponentProperties.default_base_values = function (category_id, instance_name, component)
 	local definitions = ComponentProperties.base_property_definitions(category_id)
 
 	if not definitions then
 		return nil
 	end
 
+	local default_overrides = type(component) == "table" and component.default_base_properties or nil
 	local values = {}
 
 	for i = 1, #definitions do
 		local property = definitions[i]
 
-		values[property.id] = clone_value(property.default_value)
+		values[property.id] = ComponentProperties.resolve_default_value(property, default_overrides)
 	end
 
 	values[NAME_PROPERTY_ID] = instance_name or ""
 
 	return values
+end
+
+ComponentProperties.validate_default_base_properties = function (default_base_properties)
+	if type(default_base_properties) ~= "table" then
+		return false, "Component default_base_properties must be a table."
+	end
+
+	local known_definitions = {}
+	local categories = mod.component_categories.list()
+
+	for i = 1, #instance_properties do
+		local property = instance_properties[i]
+
+		if property.id ~= NAME_PROPERTY_ID then
+			known_definitions[property.id] = { property }
+		end
+	end
+
+	for i = 1, #categories do
+		local category_properties = categories[i].component_property_definitions
+
+		for j = 1, #category_properties do
+			local property = category_properties[j]
+			local list = known_definitions[property.id]
+
+			if not list then
+				list = {}
+				known_definitions[property.id] = list
+			end
+
+			list[#list + 1] = property
+		end
+	end
+
+	for key, value in pairs(default_base_properties) do
+		if key == NAME_PROPERTY_ID then
+			return false, "Component default_base_properties cannot set `name`."
+		end
+
+		local definitions = known_definitions[key]
+
+		if not definitions then
+			return false, string.format("Component default_base_properties contains unknown base property `%s`.", tostring(key))
+		end
+
+		for i = 1, #definitions do
+			if not valid_default_value(definitions[i], value) then
+				return false, string.format("Component default_base_properties `%s` has an invalid default value.", tostring(key))
+			end
+		end
+	end
+
+	return true
 end
 
 ComponentProperties.default_component_values = function (component)
@@ -320,7 +391,7 @@ ComponentProperties.validate_values = function (definitions, values, owner)
 	return true
 end
 
-ComponentProperties.repair_values = function (definitions, values, owner, repairs)
+ComponentProperties.repair_values = function (definitions, values, owner, repairs, default_overrides)
 	repairs = repairs or {}
 
 	for i = 1, #definitions do
@@ -328,7 +399,7 @@ ComponentProperties.repair_values = function (definitions, values, owner, repair
 		local value = values[property.id]
 
 		if not valid_stored_value(property, value) then
-			values[property.id] = clone_value(property.default_value)
+			values[property.id] = ComponentProperties.resolve_default_value(property, default_overrides)
 			repairs[#repairs + 1] = {
 				actual_type = type(value),
 				expected_type = property.type,

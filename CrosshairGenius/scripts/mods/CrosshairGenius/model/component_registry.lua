@@ -42,6 +42,13 @@ local function validate_definition(source, definition)
 	if definition.property_definitions ~= nil and type(definition.property_definitions) ~= "table" then
 		return false, "Component property_definitions must be a table."
 	end
+	if definition.default_base_properties ~= nil then
+		local valid_defaults, defaults_error = mod.component_properties.validate_default_base_properties(definition.default_base_properties)
+
+		if not valid_defaults then
+			return false, defaults_error
+		end
+	end
 	if definition.set_color ~= nil and type(definition.set_color) ~= "function" then
 		return false, "Component set_color must be a function when provided."
 	end
@@ -114,14 +121,19 @@ ComponentRegistry.register = function (self, source, definition)
 
 	local stored_definition = definition
 
-	if definition.property_definitions == nil then
+	if definition.property_definitions == nil or definition.default_base_properties ~= nil then
 		stored_definition = {}
 
 		for k, v in pairs(definition) do
 			stored_definition[k] = v
 		end
 
-		stored_definition.property_definitions = {}
+		if stored_definition.property_definitions == nil then
+			stored_definition.property_definitions = {}
+		end
+		if stored_definition.default_base_properties ~= nil then
+			stored_definition.default_base_properties = table.clone(stored_definition.default_base_properties)
+		end
 	end
 
 	self._next_order = self._next_order + 1
