@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Added a Metric binding property to crosshair components
+- Added Set Metric Color action
+- Replaced Set Charge Progress action with Override Metric
+- [For Modders] Replaced `context.charge_level` with per-instance `context.metric`
+
 ## 1.2.0
 
 - Added an Initial Color base property to crosshair components

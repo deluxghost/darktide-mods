@@ -14,7 +14,7 @@ return function (shared, width)
 	local make_delete_icon_btn = shared.make_delete_icon_btn
 	local make_terminal_row_passes = shared.make_terminal_row_passes
 
-local function make_native_picker_button_passes(hotspot_id, x, y, w, h, vis_fn, error_flag_id)
+local function make_native_picker_button_passes(hotspot_id, x, y, w, h, vis_fn, error_flag_id, dynamic_x_key)
 	local passes = {
 		{
 			content_id = hotspot_id,
@@ -35,6 +35,7 @@ local function make_native_picker_button_passes(hotspot_id, x, y, w, h, vis_fn, 
 		},
 		{
 			pass_type = "rect",
+			style_id = hotspot_id .. "_bg",
 			style = {
 				horizontal_alignment = "left",
 				vertical_alignment = "top",
@@ -52,6 +53,7 @@ local function make_native_picker_button_passes(hotspot_id, x, y, w, h, vis_fn, 
 		{
 			pass_type = "texture",
 			value = "content/ui/materials/buttons/background_selected",
+			style_id = hotspot_id .. "_frame",
 			style = {
 				horizontal_alignment = "left",
 				vertical_alignment = "top",
@@ -70,6 +72,7 @@ local function make_native_picker_button_passes(hotspot_id, x, y, w, h, vis_fn, 
 		{
 			pass_type = "texture",
 			value = "content/ui/materials/frames/hover",
+			style_id = hotspot_id .. "_hover",
 			style = {
 				hdr = true,
 				horizontal_alignment = "left",
@@ -90,10 +93,11 @@ local function make_native_picker_button_passes(hotspot_id, x, y, w, h, vis_fn, 
 				style.color[1] = 255 * math.easeOutCubic(progress)
 
 				local size_addition = ListHeaderPassTemplates.highlight_size_addition * math.easeInCubic(1 - progress)
+				local base_x = dynamic_x_key and content[dynamic_x_key] or x
 
 				style.size_addition[1] = size_addition * 2
 				style.size_addition[2] = size_addition * 2
-				style.offset[1] = x - size_addition
+				style.offset[1] = base_x - size_addition
 				style.offset[2] = y - size_addition
 				style.hdr = progress == 1
 			end,
@@ -132,6 +136,7 @@ local function action_row_blueprint(width)
 		{ x = 10, w = 190 },
 		{ x = 208, w = 210 },
 		{ x = 426, w = 310 },
+		{ x = 466, w = 270 },
 	}
 	local crosshair_x = 208
 	local crosshair_w = 400
@@ -205,6 +210,28 @@ local function action_row_blueprint(width)
 		}
 	end
 
+	local override_arrow_style = table.clone(UIFontSettings.list_button)
+
+	override_arrow_style.font_size = 18
+	override_arrow_style.horizontal_alignment = "left"
+	override_arrow_style.vertical_alignment = "top"
+	override_arrow_style.text_horizontal_alignment = "center"
+	override_arrow_style.text_vertical_alignment = "center"
+	override_arrow_style.offset = { 422, row_y, 8 }
+	override_arrow_style.size = { 40, ctrl_h }
+	override_arrow_style.size_addition = { 0, 0 }
+	override_arrow_style.text_color = Color.terminal_text_body_sub_header(255, true)
+
+	passes[#passes + 1] = {
+		pass_type = "text",
+		value = "->",
+		style_id = "override_arrow",
+		style = override_arrow_style,
+		visibility_function = function (content)
+			return (content.parent or content).has_override_arrow == true
+		end,
+	}
+
 	local ch_vis = function (content)
 		return (content.parent or content).has_crosshair_btn == true
 	end
@@ -275,9 +302,20 @@ local function action_row_blueprint(width)
 	col_label_style.disabled_color = Color.terminal_text_body_dark(255, true)
 	col_label_style.text_color = Color.terminal_text_body_sub_header(255, true)
 
-	append_passes(passes, make_native_picker_button_passes("color_hotspot", color_x, row_y, color_w, ctrl_h, col_vis, nil))
-	append_passes(passes, ModalHelpers.create_checkerboard_passes(22, 22, 2, 2, color_x + 10, row_y + 7, 4, "left", "top", col_vis))
-	append_passes(passes, {
+	local color_pass_base_x = {}
+	local color_passes = {}
+	local color_btn_passes = make_native_picker_button_passes("color_hotspot", color_x, row_y, color_w, ctrl_h, col_vis, nil, "color_x")
+
+	append_passes(color_passes, color_btn_passes)
+
+	local checker_passes = ModalHelpers.create_checkerboard_passes(22, 22, 2, 2, color_x + 10, row_y + 7, 4, "left", "top", col_vis)
+
+	for i = 1, #checker_passes do
+		checker_passes[i].style_id = checker_passes[i].style_id or ("color_checker_" .. i)
+	end
+
+	append_passes(color_passes, checker_passes)
+	append_passes(color_passes, {
 		{
 			pass_type = "rect",
 			style_id = "color_swatch",
@@ -298,6 +336,7 @@ local function action_row_blueprint(width)
 		{
 			pass_type = "texture",
 			value = "content/ui/materials/frames/frame_tile_2px",
+			style_id = "color_swatch_frame",
 			style = {
 				horizontal_alignment = "left",
 				vertical_alignment = "top",
@@ -311,6 +350,7 @@ local function action_row_blueprint(width)
 			pass_type = "text",
 			value = "",
 			value_id = "color_label_text",
+			style_id = "color_label_text",
 			style = col_label_style,
 			visibility_function = function (content)
 				local root = content.parent or content
@@ -333,6 +373,7 @@ local function action_row_blueprint(width)
 			pass_type = "text",
 			value = "",
 			value_id = "color_text",
+			style_id = "color_text",
 			style = col_text_style,
 			visibility_function = col_vis,
 			change_function = function (content, style)
@@ -348,6 +389,16 @@ local function action_row_blueprint(width)
 			end,
 		},
 	})
+
+	for i = 1, #color_passes do
+		local pass = color_passes[i]
+
+		if pass.style_id and pass.style and pass.style.offset then
+			color_pass_base_x[pass.style_id] = pass.style.offset[1]
+		end
+	end
+
+	append_passes(passes, color_passes)
 
 	append_passes(
 		passes,
@@ -396,6 +447,8 @@ local function action_row_blueprint(width)
 					end
 			end
 
+			content.has_override_arrow = entry.has_override_arrow == true
+
 			content.has_crosshair_btn = entry.crosshair_btn ~= nil
 			if entry.crosshair_btn then
 				content.crosshair_text = NativeDropdown.fit_text(renderer, widget.style.crosshair_text, entry.crosshair_btn.text or "")
@@ -406,6 +459,19 @@ local function action_row_blueprint(width)
 
 			content.has_color_btn = entry.color_btn ~= nil
 			if entry.color_btn then
+				local target_color_x = entry.color_btn.x or color_x
+				local dx = target_color_x - color_x
+
+				content.color_x = target_color_x
+
+				for style_id, base_x in pairs(color_pass_base_x) do
+					local pass_style = widget.style[style_id]
+
+					if pass_style and pass_style.offset then
+						pass_style.offset[1] = base_x + dx
+					end
+				end
+
 				content.preview_color = entry.color_btn.color and table.clone(entry.color_btn.color) or { 255, 255, 255, 255 }
 				content.color_label_text = entry.color_btn.label or ""
 				content.color_text = entry.color_btn.text or ""

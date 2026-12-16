@@ -33,39 +33,16 @@ local function category_display_name(category_id)
 	return category and category.display_name or tostring(category_id or "")
 end
 
-local CHARGE_SOURCE_KEYS = {
-	{ id = "none", key = "crosshair_genius_charge_source_none" },
-	{ id = "charge", key = "crosshair_genius_cond_charge" },
-	{ id = "peril", key = "crosshair_genius_cond_peril" },
-	{ id = "overheat", key = "crosshair_genius_cond_overheat" },
-	{ id = "special_charges", key = "crosshair_genius_cond_special_charges" },
-	{ id = "ammo_clip", key = "crosshair_genius_cond_ammo_clip" },
-	{ id = "ammo_total", key = "crosshair_genius_cond_ammo_total" },
-}
-
-local function charge_source_options()
-	local options = {}
-
-	for i = 1, #CHARGE_SOURCE_KEYS do
-		local entry = CHARGE_SOURCE_KEYS[i]
-
-		options[i] = {
-			id = entry.id,
-			display_name = mod:localize(entry.key),
-		}
-	end
-
-	return options
+local function metric_options()
+	return mod.metrics.metric_options()
 end
 
-local function charge_source_display_name(source_id)
-	for i = 1, #CHARGE_SOURCE_KEYS do
-		if CHARGE_SOURCE_KEYS[i].id == source_id then
-			return mod:localize(CHARGE_SOURCE_KEYS[i].key)
-		end
-	end
+local function metric_color_options()
+	return mod.metrics.binding_options()
+end
 
-	return tostring(source_id or "")
+local function metric_override_source_options()
+	return mod.metrics.override_source_options()
 end
 
 local function component_options()
@@ -294,6 +271,42 @@ local definitions = {
 		end,
 	},
 	{
+		id = "set_metric_color",
+		display_name_key = "crosshair_genius_rule_action_set_metric_color",
+		parameters = {
+			{
+				id = "metric",
+				type = "option",
+				options = metric_color_options,
+				default_value = "charge",
+			},
+			{
+				id = "color",
+				type = "color",
+				default_value = function ()
+					return { 255, 255, 96, 96 }
+				end,
+			},
+		},
+		apply = function (action, decision)
+			decision:set_metric_color(action.metric, action.color)
+		end,
+		format_summary_token = function (action)
+			local color = action.color or UIHudSettings.color_tint_main_1
+
+			return {
+				prefix = mod:localize("crosshair_genius_rule_action_set_metric_color") .. ": ",
+				value = mod.metrics.display_name(action.metric, "crosshair_genius_metric_unbound"),
+				glyph_color = {
+					255,
+					color[2] or 255,
+					color[3] or 255,
+					color[4] or 255,
+				},
+			}
+		end,
+	},
+	{
 		id = "show",
 		display_name_key = "crosshair_genius_rule_action_show",
 		parameters = {
@@ -340,23 +353,32 @@ local definitions = {
 		end,
 	},
 	{
-		id = "set_charge_progress",
-		display_name_key = "crosshair_genius_rule_action_set_charge_progress",
+		id = "override_metric",
+		display_name_key = "crosshair_genius_rule_action_override_metric",
 		parameters = {
 			{
-				id = "source",
+				id = "metric",
 				type = "option",
-				options = charge_source_options,
+				options = metric_options,
+				default_value = "charge",
+			},
+			{
+				id = "display_as",
+				type = "option",
+				options = metric_override_source_options,
 				default_value = "none",
 			},
 		},
 		apply = function (action, decision)
-			decision:set_charge_source(action.source)
+			decision:set_metric_override(action.metric, action.display_as)
 		end,
 		format_summary_token = function (action)
+			local metric_name = mod.metrics.display_name(action.metric)
+			local display_as_name = mod.metrics.display_name(action.display_as, "crosshair_genius_metric_override_none")
+
 			return {
-				prefix = mod:localize("crosshair_genius_rule_action_set_charge_progress") .. ": ",
-				value = charge_source_display_name(action.source),
+				prefix = mod:localize("crosshair_genius_rule_action_override_metric") .. ": ",
+				value = string.format("%s -> %s", metric_name, display_as_name),
 			}
 		end,
 	},
@@ -389,7 +411,9 @@ RuleActions.display_name = function (action_type)
 end
 
 RuleActions.category_options = category_options
-RuleActions.charge_source_options = charge_source_options
+RuleActions.metric_options = metric_options
+RuleActions.metric_color_options = metric_color_options
+RuleActions.metric_override_source_options = metric_override_source_options
 RuleActions.component_options = component_options
 
 RuleActions.parameter_options = function (parameter)

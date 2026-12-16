@@ -22,9 +22,11 @@ mod.load_module = function (relative_path)
 end
 
 mod.utils = mod.load_module("common/utils")
+mod.metrics = mod.load_module("model/metrics")
 mod.component_categories = mod.load_module("model/component_categories")
 mod.component_properties = mod.load_module("model/component_properties")
 
+local Migrations = mod.load_module("common/migrations")
 local ComponentRegistry = mod.load_module("model/component_registry")
 local CrosshairValidator = mod.load_module("model/crosshair_validator")
 local CrosshairDocument = mod.load_module("model/crosshair_document")
@@ -210,6 +212,7 @@ for i = 1, #builtin_crosshairs do
 end
 
 mod.default_crosshair_document = default_crosshair_document
+Migrations.run()
 mod.crosshair_catalog:collect_users()
 mod.rule_store:load()
 

@@ -69,7 +69,7 @@ local function row_controls(widget, region)
 			}
 		end
 	elseif region == "actions" then
-		for s = 1, 3 do
+		for s = 1, 4 do
 			if content["slot_visible_" .. s] == true then
 				local id = "slot_hotspot_" .. s
 

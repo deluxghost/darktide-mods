@@ -53,6 +53,13 @@ local hit_indicator_component_properties = {
 
 local crosshair_component_properties = {
 	{
+		id = "metric",
+		display_name = mod:localize("crosshair_genius_property_metric"),
+		type = "option",
+		options = mod.metrics.binding_options(),
+		default_value = mod.metrics.NONE,
+	},
+	{
 		id = "hide_on_special",
 		display_name = mod:localize("crosshair_genius_property_hide_on_special"),
 		type = "boolean",

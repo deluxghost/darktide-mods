@@ -170,6 +170,12 @@ local function prepare_action(action, catalog, rule_actions)
 			color = action.color,
 			component_set = comp_set,
 		}
+	elseif t == "set_metric_color" then
+		return {
+			type = "set_metric_color",
+			metric = action.metric,
+			color = action.color,
+		}
 	elseif t == "show" then
 		return {
 			type = "visibility",
@@ -182,10 +188,11 @@ local function prepare_action(action, catalog, rule_actions)
 			category = action.category,
 			visible = false,
 		}
-	elseif t == "set_charge_progress" then
+	elseif t == "override_metric" then
 		return {
-			type = "set_charge_progress",
-			source = action.source,
+			type = "override_metric",
+			metric = action.metric,
+			display_as = action.display_as,
 		}
 	end
 
@@ -378,18 +385,26 @@ local function emit_action(lines, action, consts)
 		else
 			lines[#lines + 1] = string.format("dec:set_color(%q, C[%d])", action.category, c_idx)
 		end
+	elseif t == "set_metric_color" then
+		if type(action.metric) ~= "string" or not action.color then
+			return
+		end
+
+		local c_idx = add_const(consts.colors, action.color)
+
+		lines[#lines + 1] = string.format("dec:set_metric_color(%q, C[%d])", action.metric, c_idx)
 	elseif t == "visibility" then
 		if type(action.category) ~= "string" then
 			return
 		end
 
 		lines[#lines + 1] = string.format("dec:set_visibility(%q, %s)", action.category, action.visible and "true" or "false")
-	elseif t == "set_charge_progress" then
-		if type(action.source) ~= "string" then
+	elseif t == "override_metric" then
+		if type(action.metric) ~= "string" or type(action.display_as) ~= "string" then
 			return
 		end
 
-		lines[#lines + 1] = string.format("dec:set_charge_source(%q)", action.source)
+		lines[#lines + 1] = string.format("dec:set_metric_override(%q, %q)", action.metric, action.display_as)
 	elseif t == "fallback" then
 		local a_idx = add_const(consts.raw_actions, action.raw)
 
@@ -756,10 +771,12 @@ local function apply_prepared_action_interpreted(action, dec, ctx, env)
 		dec:set_passthrough(false)
 	elseif t == "set_color" then
 		dec:set_color(action.category, action.color, nil, action.component_set)
+	elseif t == "set_metric_color" then
+		dec:set_metric_color(action.metric, action.color)
 	elseif t == "visibility" then
 		dec:set_visibility(action.category, action.visible)
-	elseif t == "set_charge_progress" then
-		dec:set_charge_source(action.source)
+	elseif t == "override_metric" then
+		dec:set_metric_override(action.metric, action.display_as)
 	elseif t == "fallback" then
 		env.rule_actions.apply(action.raw, dec, ctx, env.catalog)
 	end

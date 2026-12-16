@@ -422,6 +422,7 @@ EntryBuilders.build_action_entry = function (self, rule, index, act, editable)
 
 	local crosshair_btn
 	local color_btn
+	local has_override_arrow = false
 
 	if act.type == "set_crosshair" then
 		local doc, err_kind = ra.resolve_crosshair_status(mod.crosshair_catalog, act.crosshair)
@@ -531,6 +532,42 @@ EntryBuilders.build_action_entry = function (self, rule, index, act, editable)
 				)
 			end,
 		}
+	elseif act.type == "set_metric_color" then
+		slots[2] = make_single_slot(
+			self,
+			ra.metric_color_options(),
+			act.metric,
+			function (v)
+				mod.rule_store:update_action(rule_id, index, { metric = v })
+				self:_mark_actions_dirty()
+			end
+		)
+
+		local color_label, color_values = format_color_label_and_values(act.color)
+
+		color_btn = {
+			x = 426,
+			color = act.color,
+			label = color_label,
+			text = color_values,
+			on_click = function ()
+				self:_open_color_picker(
+					ra.display_name("set_metric_color"),
+					act.color,
+					function (color)
+						local ok = mod.rule_store:update_action(rule_id, index, {
+							color = color,
+						})
+
+						if ok then
+							self:_mark_actions_dirty()
+						end
+
+						return ok
+					end
+				)
+			end,
+		}
 	elseif act.type == "show" or act.type == "hide" then
 		slots[2] = make_single_slot(
 			self,
@@ -541,22 +578,41 @@ EntryBuilders.build_action_entry = function (self, rule, index, act, editable)
 				self:_mark_actions_dirty()
 			end
 		)
-	elseif act.type == "set_charge_progress" then
+	elseif act.type == "override_metric" then
+		has_override_arrow = true
 		slots[2] = make_single_slot(
 			self,
-			ra.charge_source_options(),
-			act.source,
+			ra.metric_options(),
+			act.metric,
 			function (v)
-				mod.rule_store:update_action(rule_id, index, { source = v })
+				mod.rule_store:update_action(rule_id, index, { metric = v })
 				self:_mark_actions_dirty()
 			end
 		)
+
+		local override_opts = ra.metric_override_source_options()
+		local display_as_name = option_display_name(override_opts, act.display_as)
+
+		slots[4] = {
+			text = mod:localize("crosshair_genius_metric_display_as", display_as_name),
+			on_open = function (grid_el, widget, spec)
+				self:_open_slot_dropdown(grid_el, widget, spec, {
+					options = override_opts,
+					value = act.display_as,
+					on_change = function (v)
+						mod.rule_store:update_action(rule_id, index, { display_as = v })
+						self:_mark_actions_dirty()
+					end,
+				})
+			end,
+		}
 	end
 
 	return {
 		widget_type = "action",
 		editable = editable,
 		slots = slots,
+		has_override_arrow = has_override_arrow,
 		crosshair_btn = crosshair_btn,
 		color_btn = color_btn,
 		on_delete = editable and function ()

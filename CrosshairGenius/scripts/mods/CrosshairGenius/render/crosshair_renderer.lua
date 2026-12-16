@@ -636,8 +636,10 @@ CrosshairRenderer.update = function (self, widget, context, decision, fit_bounds
 	end
 
 	local has_special_components = self._has_special_components
-
 	local are_packages_loaded = mod.are_packages_loaded
+	local crosshair_category = mod.component_categories.crosshair
+	local metric_none = mod.metrics.NONE
+	local resolve_metric = mod.runtime_context and mod.runtime_context.resolve_metric
 
 	for i = 1, #self._component_instances do
 		local instance = self._component_instances[i]
@@ -659,28 +661,37 @@ CrosshairRenderer.update = function (self, widget, context, decision, fit_bounds
 
 		widget.content[instance.visibility_id] = visible and packages_ready
 
-		local color = decision and decision:color(instance.category_id, instance.component_key)
+		local effective_metric
+
+		if instance.category_id == crosshair_category then
+			local configured_metric = instance.base_properties and instance.base_properties.metric or metric_none
+
+			effective_metric = decision and decision:resolve_metric(configured_metric) or configured_metric
+		end
+
+		local color = decision and decision:color(instance.category_id, instance.component_key, effective_metric)
 			or instance.base_properties and instance.base_properties.color
 			or nil
 
 		update_color(instance, widget, color)
 		if instance.component.update then
 			local disable_spread = instance.category_properties and instance.category_properties.enable_spread == false
+			local original_spread = context.spread
+			local original_metric = context.metric
 
 			if disable_spread then
-				local original_spread = context.spread
-
 				context.spread = ZERO_SPREAD
+			end
 
-				local ok, err = pcall(instance.component.update, instance, widget, properties, context)
+			context.metric = effective_metric and resolve_metric and resolve_metric(context, effective_metric) or nil
 
-				context.spread = original_spread
+			local ok, err = pcall(instance.component.update, instance, widget, properties, context)
 
-				if not ok then
-					error(err, 0)
-				end
-			else
-				instance.component.update(instance, widget, properties, context)
+			context.spread = original_spread
+			context.metric = original_metric
+
+			if not ok then
+				error(err, 0)
 			end
 		end
 		if opacity ~= 1 or instance.last_opacity ~= 1 then

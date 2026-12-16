@@ -658,10 +658,10 @@ end
 
 RuntimeContext.default_preview_state = function ()
 	return {
-		charge_level = 0.6,
 		hit_active = false,
 		hit_parts = {},
 		hit_results = {},
+		metric_value = 0.6,
 		special_active = false,
 		spread_locked = true,
 		spread_pitch = 1.0,
@@ -676,7 +676,11 @@ RuntimeContext.apply_preview_state = function (context, state)
 	hit_indicator.draw = preview_hit_indicator
 	hit_indicator.progress = preview_hit_indicator and 1 or 0
 
-	context.charge_level = state.charge_level
+	context._is_preview = true
+	context._preview_metric.value = math.clamp(state.metric_value or 0, 0, 1)
+	context._preview_metric.min = 0
+	context._preview_metric.max = 1
+	context._preview_metric.interval = nil
 	context.spread.raw_yaw = state.spread_yaw
 	context.spread.raw_pitch = state.spread_pitch
 	context.spread.scalar = 1
@@ -743,7 +747,17 @@ RuntimeContext.create = function ()
 			weapon_template = nil,
 			wielded_slot = nil,
 		},
+		_is_preview = false,
 		_lazy_active = false,
+		_metric_values = {
+			ammo_clip = { value = 0, min = 0, max = 1, interval = nil },
+			ammo_total = { value = 0, min = 0, max = 1, interval = nil },
+			charge = { value = 0, min = 0, max = 1, interval = nil },
+			overheat = { value = 0, min = 0, max = 1, interval = nil },
+			peril = { value = 0, min = 0, max = 1, interval = nil },
+			special_charges = { value = 0, min = 0, max = 1, interval = nil },
+		},
+		_preview_metric = { value = 0, min = 0, max = 1, interval = nil },
 		_windup_cache = {
 			buff_count = -1,
 			max_triggers = 0,
@@ -753,8 +767,8 @@ RuntimeContext.create = function ()
 		},
 		action_role = "primary",
 		archetype = nil,
-		charge_level = 0,
 		crosshair_visible = true,
+		metric = nil,
 		equipment = {
 			category = nil,
 			family = nil,
@@ -1035,28 +1049,55 @@ RuntimeContext.ensure_ammo = function (context)
 	return resources
 end
 
-RuntimeContext.resolve_charge_progress = function (context, source)
-	if not context or source == "none" then
-		return 0
+RuntimeContext.resolve_metric = function (context, metric_id)
+	if not context or not metric_id or metric_id == "none" then
+		return nil
+	end
+
+	if context._is_preview then
+		return context._preview_metric
 	end
 
 	local pct
 
-	if source == nil or source == "charge" then
+	if metric_id == "charge" then
 		pct = RuntimeContext.ensure_charge(context)
-	elseif source == "peril" then
+	elseif metric_id == "peril" then
 		pct = RuntimeContext.ensure_peril(context)
-	elseif source == "overheat" then
+	elseif metric_id == "overheat" then
 		pct = RuntimeContext.ensure_overheat(context)
-	elseif source == "special_charges" then
+	elseif metric_id == "special_charges" then
 		pct = RuntimeContext.ensure_special_charges(context)
-	elseif source == "ammo_clip" then
+	elseif metric_id == "ammo_clip" then
 		pct = RuntimeContext.ensure_ammo(context).ammo_clip_pct
-	elseif source == "ammo_total" then
+	elseif metric_id == "ammo_total" then
 		pct = RuntimeContext.ensure_ammo(context).ammo_total_pct
 	end
 
-	return pct and math.clamp(pct * 0.01, 0, 1) or 0
+	if pct == nil then
+		return nil
+	end
+
+	local metric_pool = context._metric_values
+
+	if not metric_pool then
+		metric_pool = {}
+		context._metric_values = metric_pool
+	end
+
+	local metric = metric_pool[metric_id]
+
+	if not metric then
+		metric = { value = 0, min = 0, max = 1, interval = nil }
+		metric_pool[metric_id] = metric
+	end
+
+	metric.value = math.clamp(pct * 0.01, 0, 1)
+	metric.min = 0
+	metric.max = 1
+	metric.interval = nil
+
+	return metric
 end
 
 RuntimeContext.ensure_target = function (context)
@@ -1107,6 +1148,7 @@ RuntimeContext.begin_decision_frame = function (context, hud_element, crosshair_
 
 	context.in_hub = in_hub
 	context.native_crosshair_type = resolved_native_type or "none"
+	context._is_preview = false
 	context._lazy_active = true
 
 	local frame = context._frame

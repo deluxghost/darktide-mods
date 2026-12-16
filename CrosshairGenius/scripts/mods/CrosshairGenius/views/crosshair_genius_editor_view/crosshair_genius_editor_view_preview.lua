@@ -257,16 +257,16 @@ return function (definitions)
 				end,
 			},
 			self:_create_state_slider(
-				mod:localize("crosshair_genius_state_charge_level"),
+				mod:localize("crosshair_genius_state_metric_value"),
 				0,
 				1,
 				0.05,
 				2,
 				function ()
-					return state.charge_level
+					return state.metric_value
 				end,
 				function (value)
-					state.charge_level = value
+					state.metric_value = value
 				end
 			),
 			{

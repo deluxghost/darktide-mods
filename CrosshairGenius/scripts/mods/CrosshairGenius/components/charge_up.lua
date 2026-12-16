@@ -14,6 +14,9 @@ local component = {
 	packages = {
 		"packages/ui/hud/crosshair/crosshair",
 	},
+	default_base_properties = {
+		metric = "charge",
+	},
 	property_definitions = {
 		{
 			id = "center_distance",
@@ -105,7 +108,17 @@ component.update = function (instance, widget, properties, context)
 	local style_ids = instance.style_ids
 	local style = widget.style
 	local center_distance = properties.center_distance
-	local charge_level = math.clamp(context and context.charge_level or 0, 0, 1)
+	local metric = context and context.metric
+	local charge_level = 0
+
+	if metric then
+		local span = metric.max - metric.min
+
+		if span > 0 then
+			charge_level = math.clamp((metric.value - metric.min) / span, 0, 1)
+		end
+	end
+
 	local charged_height = MASK_HEIGHT * charge_level
 	local charged_offset = MASK_HEIGHT * (1 - charge_level) * 0.5
 	local charge_left_style = style[style_ids.charge_left]

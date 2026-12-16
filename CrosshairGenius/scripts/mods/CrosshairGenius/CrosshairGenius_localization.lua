@@ -504,6 +504,22 @@ return {
 		en = "Show Center",
 		["zh-cn"] = "显示中央",
 	},
+	crosshair_genius_property_metric = {
+		en = "Metric",
+		["zh-cn"] = "绑定指标",
+	},
+	crosshair_genius_metric_unbound = {
+		en = "Unbound",
+		["zh-cn"] = "未绑定",
+	},
+	crosshair_genius_metric_override_none = {
+		en = "No Data",
+		["zh-cn"] = "无数据",
+	},
+	crosshair_genius_metric_display_as = {
+		en = "Display As: %s",
+		["zh-cn"] = "显示为：%s",
+	},
 	crosshair_genius_property_hide_on_special = {
 		en = "Hide on Weapon Special",
 		["zh-cn"] = "武器特殊状态时隐藏",
@@ -570,9 +586,9 @@ return {
 		en = "Lock Spread Axes",
 		["zh-cn"] = "锁定水平与垂直扩散",
 	},
-	crosshair_genius_state_charge_level = {
-		en = "Charge / Heavy",
-		["zh-cn"] = "充能 / 重击",
+	crosshair_genius_state_metric_value = {
+		en = "Metric Value",
+		["zh-cn"] = "指标值",
 	},
 	crosshair_genius_state_special_active = {
 		en = "Weapon Special Active",
@@ -855,6 +871,10 @@ return {
 		en = "Set Color",
 		["zh-cn"] = "设置颜色",
 	},
+	crosshair_genius_rule_action_set_metric_color = {
+		en = "Set Metric Color",
+		["zh-cn"] = "设置指标颜色",
+	},
 	crosshair_genius_rule_action_show = {
 		en = "Show",
 		["zh-cn"] = "显示",
@@ -863,12 +883,8 @@ return {
 		en = "Hide",
 		["zh-cn"] = "隐藏",
 	},
-	crosshair_genius_rule_action_set_charge_progress = {
-		en = "Set Charge Progress",
-		["zh-cn"] = "设置充能进度为",
-	},
-	crosshair_genius_charge_source_none = {
-		en = "0%%",
-		["zh-cn"] = "0%%",
+	crosshair_genius_rule_action_override_metric = {
+		en = "Override Metric",
+		["zh-cn"] = "覆盖指标",
 	},
 }

@@ -10,31 +10,86 @@ Your plugin source name is detected automatically from your script path (`/mods/
 local ok = CrosshairGenius:register_component(definition)
 ```
 
-A component definition table takes these fields:
-
-- `id` (required): unique non-empty string within your mod. Combined with your mod folder name to form `<ModFolderName>:<id>`.
-- `display_name` (required): name shown in the editor and component picker.
-- `pass_template` (required): array of Darktide `UIWidget` passes. Give a unique `style_id` to every pass that changes color or geometry.
-- `property_definitions` (optional): array of editable properties shown in the editor. Defaults to `{}`.
-- `default_base_properties` (optional): table overriding default values for shared base properties such as `color`, `hide_on_special`, `hit_display_mode`, or `hit_match_types`. Cannot set `name`.
-- `update(instance, widget, properties, context)` (optional): called every frame to update size, offset, UV, or visibility.
-- `set_color(instance, widget, color)` (optional): called to apply the component's initial color or a rule color override. `color` is `{ a, r, g, b }` with values from `0` to `255`. If omitted, Crosshair Genius tints every pass that has a `style_id` and a `color` or `text_color` style field. Original pass colors from `pass_template` are restored before each color update.
-- `packages` (optional): array of Darktide package names needed by your textures. Crosshair Genius loads them and hides the component until they are ready.
+| Field | Required | Description |
+| --- | --- | --- |
+| `id` | Yes | Unique non-empty string within your mod. Combined with your mod folder name to form `<ModFolderName>:<id>`. |
+| `display_name` | Yes | Name shown in the editor and component picker. |
+| `pass_template` | Yes | Array of Darktide `UIWidget` passes. Give a unique `style_id` to every pass that changes color or geometry. |
+| `property_definitions` | No | Array of editable properties shown in the editor. Defaults to `{}`. |
+| `default_base_properties` | No | Overrides default values for shared [Base Properties](#base-properties). Cannot set `name`. |
+| `update(instance, widget, properties, context)` | No | Called every frame to update size, offset, UV, or visibility. |
+| `set_color(instance, widget, color)` | No | Applies the initial color or a rule color override (`{ a, r, g, b }`, `0` to `255`). If omitted, Crosshair Genius tints every pass with a `style_id` and a `color` or `text_color` style field. Original `pass_template` colors are restored before each color update. |
+| `packages` | No | Array of Darktide package names needed by your textures. Loaded automatically. The component stays hidden until ready. |
 
 ### Writing `pass_template` and `update`
 
-- Crosshair Genius prefixes every `style_id` per component instance so copies do not collide. Always access pass styles through `widget.style[instance.style_ids.<your_style_id>]`.
-- `properties` holds the current values for your `property_definitions`.
-- Crosshair Genius already manages category visibility and hitmarker fade opacity for you, so most components only read `context.spread` or `context.charge_level`.
-- `context` provides live HUD state in missions and simulated preview values in the editor:
-  - `context.spread`: current weapon spread table. `yaw` and `pitch` are the scaled horizontal and vertical spread angles in degrees. `raw_yaw` and `raw_pitch` are the raw spread angles before weapon multipliers. `scalar`, `scalar_horizontal`, and `scalar_vertical` are the weapon crosshair spread multipliers (usually `1`). When the category has `enable_spread = false`, `yaw`, `pitch`, `raw_yaw`, and `raw_pitch` are zeroed automatically.
-  - `context.charge_level`: normalized progress from `0` to `1`. Defaults to weapon charge or melee heavy attack progress, and can be redirected by rules (for example to peril, heat, special charges, etc.).
-  - `context.special_indicator`: weapon special state table. `weapon_special_active` is `true` while the weapon special is active and not suppressed (for example by a flashlight). `active` reflects the active state in HUD and preview. `draw` is `true` when the HUD is allowed to draw the special indicator.
-  - `context.hit_indicator`: latest hitmarker state table. `progress` fades from `1` on hit down to `0` as the hitmarker disappears. `draw` is `true` when hit indicators are enabled. `weakspot`, `critical`, `backstab`, and `did_damage` are booleans describing the hit. `attack_result` and `damage_efficiency` are Darktide `AttackSettings` strings such as `"damaged"`, `"died"`, `"blocked"`, `"full"`, or `"reduced"`.
+- Crosshair Genius prefixes every `style_id` per component instance so copies never collide. Always read and write pass styles through `widget.style[instance.style_ids.<your_style_id>]`.
+- `properties` contains the current values defined in `property_definitions`.
+- Category visibility and hitmarker fade opacity are managed automatically, so most components only read `context.spread` or `context.metric`.
 
-### Property Types
+### `context` Reference
 
-Each entry in `property_definitions` requires `id`, `display_name`, `type`, and `default_value`. You can also add an optional `visibility_function(values)` that returns `true` or `false` based on other property values on the same component.
+`context` provides live HUD state in missions and simulated values in the editor.
+
+#### `context.spread`
+
+Current weapon spread. When the category has `enable_spread = false`, `yaw`, `pitch`, `raw_yaw`, and `raw_pitch` are automatically set to `0`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `yaw` | `number` | Scaled horizontal spread angle in degrees. |
+| `pitch` | `number` | Scaled vertical spread angle in degrees. |
+| `raw_yaw` | `number` | Unscaled horizontal spread angle before weapon multipliers. |
+| `raw_pitch` | `number` | Unscaled vertical spread angle before weapon multipliers. |
+| `scalar` | `number` | Weapon crosshair spread multiplier (usually `1`). |
+| `scalar_horizontal` | `number` | Horizontal weapon spread multiplier (usually `1`). |
+| `scalar_vertical` | `number` | Vertical weapon spread multiplier (usually `1`). |
+
+#### `context.metric`
+
+Per-instance bound metric table, or `nil` when the component is unbound (`"none"`) or the active equipment does not support the bound metric.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `value` | `number` | Current metric value. |
+| `min` | `number` | Minimum value of the metric range. |
+| `max` | `number` | Maximum value of the metric range. |
+| `interval` | `number \| nil` | Positive step size for discrete metrics, or `nil` for continuous metrics. |
+
+#### `context.special_indicator`
+
+Current weapon special state.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `weapon_special_active` | `boolean` | `true` while the weapon special is active and not suppressed (for example by a flashlight). |
+| `active` | `boolean` | Active state in both HUD and editor preview. |
+| `draw` | `boolean` | `true` when the HUD is allowed to draw the special indicator. |
+
+#### `context.hit_indicator`
+
+Latest hitmarker state.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `progress` | `number` | Fades from `1` on hit down to `0` as the hitmarker disappears. |
+| `draw` | `boolean` | `true` when hit indicators are enabled. |
+| `weakspot` | `boolean` | `true` if the hit struck a weakspot. |
+| `critical` | `boolean` | `true` if the hit was a critical strike. |
+| `backstab` | `boolean` | `true` if the hit was a backstab. |
+| `did_damage` | `boolean` | `true` if the hit dealt damage. |
+| `attack_result` | `string \| nil` | Darktide `AttackSettings.attack_results` value (e.g. `"damaged"`, `"died"`, `"blocked"`). |
+| `damage_efficiency` | `string \| nil` | Darktide `AttackSettings.damage_efficiencies` value (e.g. `"full"`, `"reduced"`). |
+
+### Property Definitions
+
+Each entry in `property_definitions` uses these fields:
+
+- `id` (required): unique key inside `properties`.
+- `display_name` (required): label shown in the editor.
+- `type` (required): one of the types below.
+- `default_value` (required): initial value matching `type`.
+- `visibility_function(values)` (optional): returns `true` or `false` based on other property values on the same component.
 
 | `type`           | Extra fields                                                 | `default_value` format          |
 | ---------------- | ------------------------------------------------------------ | ------------------------------- |
@@ -51,17 +106,60 @@ Each entry in `property_definitions` requires `id`, `display_name`, `type`, and 
 local document = CrosshairGenius:register_crosshair(data)
 ```
 
-A preset only requires `id` and `display_name` (plus `categories` for its components). Every other field is optional and automatically filled with its default value, so future Crosshair Genius updates will not break existing plugins:
+Only `id` and `display_name` (plus `categories` for its components) are required. Omitted fields automatically fall back to their defaults so future updates will not break existing plugins.
 
-- `categories` (optional): table keyed by `crosshair`, `special_indicator`, and `hit_indicator`. Omit any category you do not use.
-- `properties` (optional, per category): category settings such as `enable_spread` (default `true`).
-- `components` (optional, per category): array of component instances (default `{}`). Each instance contains:
-  - `component`: `{ id = "<component_id>" }` for your own mod's components, or `{ source = "<ModFolderName>", id = "<component_id>" }` to reference another mod (`source = "CrosshairGenius"` for built-in components).
-  - `base_properties` (optional): only include keys you want to change from their defaults:
-    - All categories: `name` (default `""`), `color` (`{ a, r, g, b }` from `0` to `255`, default `UIHudSettings.color_tint_main_1` or the component's `default_base_properties.color`)
-    - `crosshair`: `hide_on_special` (default `false`)
-    - `hit_indicator`: `hit_display_mode` (`"any"`, `"show_matching"`, or `"hide_matching"`, default `"any"`) and `hit_match_types` (array of hit tag ids, default `{}`)
-  - `properties` (optional): only include component property keys you want to change from their `default_value`.
+### Preset Structure
+
+- `categories` (optional): table keyed by category ID. Omit unused categories.
+  - `crosshair`
+  - `special_indicator`
+  - `hit_indicator`
+- Per category:
+  - `properties` (optional): category settings. Currently supports `enable_spread` (default `true`).
+  - `components` (optional): array of component instances (default `{}`).
+- Per component instance:
+  - `component`: `{ id = "<component_id>" }` for your own mod, or `{ source = "<ModFolderName>", id = "<component_id>" }` for another mod (`source = "CrosshairGenius"` for built-in components).
+  - `base_properties` (optional): overrides for [Base Properties](#base-properties). Only include keys you want to change.
+  - `properties` (optional): overrides for the component's own `property_definitions`. Only include keys you want to change.
+
+## Base Properties
+
+Shared across component `default_base_properties` and preset `base_properties`. When omitted in a preset, each key resolves in order: component `default_base_properties`, then the framework default.
+
+| Scope | Key | Type | Framework Default | Description |
+| --- | --- | --- | --- | --- |
+| All | `name` | `string` | `""` | Instance label. Cannot be set in `default_base_properties`. |
+| All | `color` | `{ a, r, g, b }` | `UIHudSettings.color_tint_main_1` | Initial tint (`0` to `255` per channel). |
+| `crosshair` | `metric` | `string` | `"none"` | Metric bound to `context.metric`. See [Metric IDs](#metric-ids). |
+| `crosshair` | `hide_on_special` | `boolean` | `false` | Hide while the special indicator is active. |
+| `hit_indicator` | `hit_display_mode` | `string` | `"any"` | Filter mode for hit events. See [Hit Display Modes](#hit-display-modes). |
+| `hit_indicator` | `hit_match_types` | `string[]` | `{}` | Hit tag IDs matched by `hit_display_mode`. See [Hit Tag IDs](#hit-tag-ids). |
+
+### Metric IDs
+
+- `"none"`: unbound (`context.metric` is `nil`)
+- `"charge"`: weapon charge / heavy attack windup
+- `"peril"`: Psyker warp peril
+- `"overheat"`: weapon heat
+- `"special_charges"`: weapon special charges
+- `"ammo_clip"`: current magazine ammo
+- `"ammo_total"`: total ammo (clip + reserve)
+
+### Hit Display Modes
+
+- `"any"`: show on any hit
+- `"show_matching"`: show only when the hit has a tag in `hit_match_types`
+- `"hide_matching"`: hide when the hit has a tag in `hit_match_types`
+
+### Hit Tag IDs
+
+- `"normal"`
+- `"reduced"`
+- `"blocked"`
+- `"weakspot"`
+- `"critical"`
+- `"backstab"`
+- `"kill"`
 
 ## Complete Minimal Example
 

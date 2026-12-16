@@ -194,7 +194,6 @@ crosshair_template.update_function = function (
 	local special_indicator = context.special_indicator
 	local spread = context.spread
 
-	context.charge_level = RuntimeContext.resolve_charge_progress(context, decision:charge_source())
 	hit_indicator.progress = hit_progress or 0
 	hit_indicator.draw = draw_hit_indicator == true
 	hit_indicator.weakspot = hit_weakspot == true
