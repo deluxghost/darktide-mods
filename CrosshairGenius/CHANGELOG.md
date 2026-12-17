@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed a crash when displaying a crosshair that uses the Chevron component
+
 ## 1.3.0
 
 - Added a Metric binding property to crosshair components

@@ -17,7 +17,7 @@ local component = {
 	id = "chevron",
 	display_name = mod:localize("crosshair_genius_component_chevron"),
 	packages = {
-		"packages/ui/views/mission_board_view/mission_board_view",
+		"packages/ui/views/main_menu_view/main_menu_view",
 	},
 	property_definitions = {
 		{

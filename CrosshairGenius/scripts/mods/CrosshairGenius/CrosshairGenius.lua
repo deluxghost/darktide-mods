@@ -5,6 +5,7 @@ local WwiseGameSyncSettings = require("scripts/settings/wwise_game_sync/wwise_ga
 local INTERNAL_SOURCE = "CrosshairGenius"
 local PACKAGE_REFERENCE = "CrosshairGenius"
 local HUD_CROSSHAIR_PACKAGE = "packages/ui/hud/crosshair/crosshair"
+local MAIN_MENU_PACKAGE = "packages/ui/views/main_menu_view/main_menu_view"
 local MISSION_BOARD_PACKAGE = "packages/ui/views/mission_board_view/mission_board_view"
 local OPTIONS_VIEW_PACKAGE = "packages/ui/views/options_view/options_view"
 
@@ -278,6 +279,7 @@ register_view(
 	{
 		HUD_CROSSHAIR_PACKAGE,
 		MISSION_BOARD_PACKAGE,
+		MAIN_MENU_PACKAGE,
 		OPTIONS_VIEW_PACKAGE,
 	}
 )
@@ -288,6 +290,7 @@ register_view(
 	{
 		HUD_CROSSHAIR_PACKAGE,
 		MISSION_BOARD_PACKAGE,
+		MAIN_MENU_PACKAGE,
 	}
 )
 
