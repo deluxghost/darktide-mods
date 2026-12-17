@@ -8,5 +8,7 @@ return {
             mod_localization = "crosshair_remap/scripts/mods/crosshair_remap/crosshair_remap_localization",
         })
     end,
-    packages = {},
+    packages = {
+        "packages/ui/views/main_menu_view/main_menu_view",
+    },
 }

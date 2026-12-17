@@ -26,12 +26,6 @@ local function collect_settings()
 	end
 end
 
-mod.load_package = function (package_name)
-	if not Managers.package:is_loading(package_name) and not Managers.package:has_loaded(package_name) then
-		Managers.package:load(package_name, "crosshair_remap", nil, true)
-	end
-end
-
 mod.on_enabled = function ()
 	collect_settings()
 end
@@ -42,7 +36,6 @@ end
 
 mod.on_all_mods_loaded = function ()
 	collect_settings()
-	mod.load_package("packages/ui/views/mission_board_view/mission_board_view")
 end
 
 local weapon_class_filter = {

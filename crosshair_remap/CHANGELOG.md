@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.11.1
+
+- Fixed a crash when displaying Chevron crosshairs
+
 ## 3.11.0
 
 - Added new ranged weapon options
