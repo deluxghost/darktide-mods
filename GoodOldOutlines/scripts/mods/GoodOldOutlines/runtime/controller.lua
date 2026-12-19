@@ -1,5 +1,6 @@
 local function new(mod, outline_identity)
-	local HEADER_WORDS, NODE_WORDS, FRAGMENTS_PER_PIXEL = 4, 4, 4
+	-- One dedicated target per pixel, plus a shared pool for overlapping targets.
+	local HEADER_WORDS, NODE_WORDS, EXTRA_TARGETS_PER_PIXEL = 4, 4, 1
 	-- installed tracks hook ownership, including unfinished cleanup; active tracks drawing.
 	local state = mod:persistent_table("runtime")
 	local Config = mod:io_dofile("GoodOldOutlines/scripts/mods/GoodOldOutlines/runtime/config")
@@ -16,15 +17,15 @@ local function new(mod, outline_identity)
 		Application.render_config("settings", "outline_enabled")
 	end
 
-	local function enable()
+	local function enable(layers)
 		assert(not state.installed, "Outline runtime is already installed")
 		synchronize_renderer()
-		local layers = mod:get("show_rear_outlines")
+		layer_width, layer_height = nil, nil
 		local buffer_words, buffer_bytes = 0, 0
 		if layers then
 			layer_width, layer_height = RESOLUTION_LOOKUP.width, RESOLUTION_LOOKUP.height
 			local pixels = layer_width * layer_height
-			buffer_words = math.ceil((HEADER_WORDS + pixels * (1 + NODE_WORDS * FRAGMENTS_PER_PIXEL)) / 256) * 256
+			buffer_words = math.ceil((HEADER_WORDS + pixels * NODE_WORDS * (1 + EXTRA_TARGETS_PER_PIXEL)) / 256) * 256
 			buffer_bytes = buffer_words * 4
 			assert(buffer_bytes <= 2147483647, "Layered outline buffer exceeds the render resource size limit")
 		end
@@ -77,14 +78,20 @@ local function new(mod, outline_identity)
 	end
 
 	function api.update()
-		if state.active and mod:get("show_rear_outlines")
+		if state.active and layer_width
 			and (layer_width ~= RESOLUTION_LOOKUP.width or layer_height ~= RESOLUTION_LOOKUP.height) then
 			api.disable()
 			api.request_enable()
 		end
 		if state.pending and api.is_enabled() then
 			state.pending = false
-			local message = enable()
+			local layers = mod:get("show_rear_outlines")
+			local message = enable(layers)
+			if message and layers then
+				-- The failed layer setup has been rolled back. Keep ordinary outlines.
+				mod:info("Retrying with standard outlines: %s", message)
+				message = enable(false)
+			end
 			if message then
 				state.failed = true
 				return message
@@ -97,6 +104,12 @@ local function new(mod, outline_identity)
 		if message then
 			state.failed = true
 			return message
+		end
+		if layer_width then
+			local count = Native.poll_layer_overflow()
+			if count > 0 then
+				mod:info("Layered outline pool full (%u extra node requests); some overlapping targets may be omitted this frame", count)
+			end
 		end
 		local warning = Native.warning_message()
 		while warning do

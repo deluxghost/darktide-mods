@@ -1,10 +1,7 @@
 #ifdef GOO_LAYERS
-// Counter, overflow, dimensions, per-pixel heads, then four-word linked fragments.
+// Header, one node per pixel, spare indices, then shared nodes for additional targets.
+// Each uint4 holds next, identity + 1, and two depth-ordered payloads.
 Buffer<uint4> outline_layers : register(t0);
-uint layer_word(uint index)
-{
-    return outline_layers.Load(index / 4)[index % 4];
-}
 uint2 layer_dimensions()
 {
     return outline_layers.Load(0).zw;
@@ -54,13 +51,18 @@ uint target_id(float4 value)
 uint layer_head(int2 pixel)
 {
     if (any(pixel < 0) || any(pixel >= int2(layer_dimensions()))) return 0;
-    return layer_word(4 + pixel.y * uint(layer_dimensions().x) + pixel.x);
+    uint index = 1 + pixel.y * uint(layer_dimensions().x) + pixel.x;
+    return outline_layers.Load(index).y != 0 ? index : 0;
 }
 
 uint4 layer_node(uint index)
 {
-    uint start = (4 + uint(layer_dimensions().x) * uint(layer_dimensions().y) + 3) / 4;
-    return outline_layers.Load(start + index - 1);
+    uint4 record = outline_layers.Load(index);
+    uint identity = (record.y & 0x7fffffff) - 1;
+    uint depth = (~record.z >> 13) << 12;
+    uint rgb = (record.z & 8191) | ((record.w & 2047) << 13);
+    uint flags = ((identity >> 12) << 2) | ((record.w >> 11) & 3);
+    return uint4(record.x, depth | (identity & 4095), rgb, flags);
 }
 
 uint node_identity(uint4 node)
@@ -79,32 +81,23 @@ float4 decode_node(uint4 node)
     return asfloat(depth | payload);
 }
 
-uint find_target(int2 pixel, uint identity, bool nearest = true)
+float4 read_mask(int2 pixel, uint identity, bool components = false)
 {
-    uint best = 0, depth = asuint(EmptyDepth);
-    for (uint index = layer_head(pixel); index != 0; )
+    // A target occurs at most once in each pixel's chain.
+    uint head = layer_head(pixel);
+    for (uint index = head; index != 0; )
     {
         uint4 node = layer_node(index);
-        uint candidate_depth = node.y & DepthBits;
-        if (node_identity(node) == identity
-            && (candidate_depth < depth || (candidate_depth == depth && index < best)))
+        if (node_identity(node) == identity && (node.y & DepthBits) < asuint(EmptyDepth))
         {
-            if (!nearest) return index;
-            best = index;
-            depth = candidate_depth;
+            if (!components) return 0.0;
+            return float4(0.0, 0.0, 0.0, asfloat((node.y & DepthBits) | ((node.w & 2) << 10)));
         }
         index = node.x;
     }
-    return best;
-}
-
-float4 read_mask(int2 pixel, uint identity, bool components = false)
-{
-    uint index = find_target(pixel, identity, components);
-    if (index == 0) return EmptyDepth.xxxx;
-    if (!components) return 0.0;
-    uint4 node = layer_node(index);
-    return float4(0.0, 0.0, 0.0, asfloat((node.y & DepthBits) | ((node.w & 2) << 10)));
+    // An unrecorded neighbor is not proof of a silhouette. Suppress false tile edges.
+    if (head != 0 && (outline_layers.Load(head).y & 0x80000000) != 0) return 0.0;
+    return EmptyDepth.xxxx;
 }
 #else
 float4 read_mask(int2 pixel, uint identity, bool components = false)
@@ -180,9 +173,10 @@ float4 ps_main(float4 position : SV_Position, float2 texcoord : TEXCOORD0) : SV_
 #ifdef GOO_LAYERS
     if (any(layer_dimensions() == 0)) return 0.0;
     int2 pixel = int2(texcoord * layer_dimensions());
-    uint words;
-    outline_layers.GetDimensions(words);
-    if (outline_layers.Load(0).y != 0 || words * 4 <= 4 + uint(layer_dimensions().x) * uint(layer_dimensions().y)) return 0.0;
+    // Only successfully allocated nodes are linked. Keep drawing them on overflow.
+    uint nodes;
+    outline_layers.GetDimensions(nodes);
+    if (nodes <= layer_dimensions().x * layer_dimensions().y) return 0.0;
     uint head = layer_head(pixel);
     uint nearest = 0, nearest_depth = asuint(EmptyDepth);
     for (uint index = head; index != 0; )
@@ -190,25 +184,21 @@ float4 ps_main(float4 position : SV_Position, float2 texcoord : TEXCOORD0) : SV_
         uint4 node = layer_node(index);
         if ((node.y & DepthBits) < nearest_depth)
         {
-            nearest = node_identity(node);
+            nearest = index;
             nearest_depth = node.y & DepthBits;
         }
         index = node.x;
     }
-    // Resolve the front target once; its own overlapping meshes need no further searches.
-    if (head != 0)
-    {
-        float4 front = shade_layer(pixel, find_target(pixel, nearest), false);
-        if (any(front != 0.0)) return front;
-    }
+    if (nearest == 0) return 0.0;
+    float4 front = shade_layer(pixel, nearest, false);
+    if (any(front != 0.0)) return front;
     float4 result = 0.0;
     uint result_depth = asuint(EmptyDepth);
     for (uint index = head; index != 0; )
     {
         uint4 node = layer_node(index);
-        uint identity = node_identity(node);
         uint depth = node.y & DepthBits;
-        if (identity != nearest && depth < result_depth && find_target(pixel, identity) == index)
+        if (index != nearest && depth < result_depth)
         {
             float4 color = shade_layer(pixel, index, nearest_depth < depth);
             if (any(color != 0.0))

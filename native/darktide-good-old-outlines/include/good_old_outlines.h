@@ -32,6 +32,9 @@ GOOD_OLD_OUTLINES_API const char *GoodOldOutlines_GetError(void);
 // PollWarning copies and removes one nonfatal program failure: 1 message, 0 empty,
 // -1 insufficient capacity (message retained). No render-thread callback enters Lua.
 GOOD_OLD_OUTLINES_API int GoodOldOutlines_PollWarning(char *message, int capacity);
+// PollLayerOverflow consumes the first capacity overflow per layered readback start:
+// 0 means no event, otherwise shared-pool requests (including failed allocations).
+GOOD_OLD_OUTLINES_API uint32_t GoodOldOutlines_PollLayerOverflow(void);
 GOOD_OLD_OUTLINES_API int GoodOldOutlines_Remove(char *error, int capacity);
 
 #ifdef __cplusplus

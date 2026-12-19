@@ -148,6 +148,10 @@ int GoodOldOutlines_PollWarning(char *message, int capacity) {
     return 1;
 }
 
+uint32_t GoodOldOutlines_PollLayerOverflow(void) {
+    return goo::gpu_readback::poll_layer_overflow();
+}
+
 int GoodOldOutlines_Remove(char *error, int capacity) {
     auto &state = goo::runtime();
     state.enabled.store(false, std::memory_order_release);

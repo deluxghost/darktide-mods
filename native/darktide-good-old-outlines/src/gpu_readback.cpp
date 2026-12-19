@@ -36,6 +36,8 @@ struct Monitor {
     std::atomic<unsigned> callbacks{0};
     std::atomic<const char *> failure{nullptr};
     char message[256]{};
+    uint32_t pending_overflow = 0;
+    bool overflow_reported = false;
     std::mutex work_mutex, submission_mutex, pipelines_mutex;
     std::unordered_set<ID3D12PipelineState *> pipelines;
     std::unordered_set<ID3D12CommandList *> marked_lists;
@@ -113,10 +115,9 @@ void read_completed() {
         const D3D12_RANGE written{0, 0};
         frame.readback->Unmap(0, &written);
         frame.completion = 0;
-        if (overflow && !monitor.failure.load(std::memory_order_acquire)) {
-            std::snprintf(monitor.message, sizeof(monitor.message),
-                "Layered outline fragment buffer exhausted (%u fragments)", count);
-            monitor.failure.store(monitor.message, std::memory_order_release);
+        if (overflow && !monitor.overflow_reported) {
+            monitor.pending_overflow = count;
+            monitor.overflow_reported = true;
         }
     }
 }
@@ -239,6 +240,8 @@ bool start(ID3D12Device *device, ID3D12Resource *buffer, char *message, int capa
     if (!install_slot(monitor.execute, queue_table, ExecuteSlot, reinterpret_cast<void *>(execute), message, capacity)) return false;
     monitor.source = buffer;
     monitor.next_completion = 0;
+    monitor.pending_overflow = 0;
+    monitor.overflow_reported = false;
     monitor.active.store(true, std::memory_order_release);
     return true;
 }
@@ -281,5 +284,14 @@ const char *error() {
         read_completed();
     }
     return monitor.failure.load(std::memory_order_acquire);
+}
+
+uint32_t poll_layer_overflow() {
+    if (!monitor.active.load(std::memory_order_acquire)) return 0;
+    std::lock_guard<std::mutex> lock(monitor.work_mutex);
+    // GetError collects completed frames before Lua polls this notification.
+    const auto count = monitor.pending_overflow;
+    monitor.pending_overflow = 0;
+    return count;
 }
 }

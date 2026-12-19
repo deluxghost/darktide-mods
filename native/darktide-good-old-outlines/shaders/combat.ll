@@ -402,63 +402,126 @@ goo_append:
   %goo_width = fptoui float %goo_width_float to i32
   %goo_height = fptoui float %goo_height_float to i32
   %goo_pixel_count = mul i32 %goo_width, %goo_height
-  %goo_nodes_unaligned = add i32 %goo_pixel_count, 7
-  %goo_nodes_start = and i32 %goo_nodes_unaligned, -4
-  %goo_has_space = icmp ugt i32 %goo_buffer_words, %goo_nodes_start
-  %goo_node_words = sub i32 %goo_buffer_words, %goo_nodes_start
-  %goo_capacity = lshr i32 %goo_node_words, 2
-  %goo_allocation = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 0, i32 0, i32 undef, i32 undef, i32 1)
-  %goo_first = icmp eq i32 %goo_allocation, 0
-  br i1 %goo_first, label %goo_header, label %goo_check_capacity
-
-goo_header:
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 2, i32 undef, i32 %goo_width, i32 0, i32 0, i32 0, i8 15)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 3, i32 undef, i32 %goo_height, i32 0, i32 0, i32 0, i8 15)
-  br label %goo_check_capacity
-
-goo_check_capacity:
-  %goo_in_capacity = icmp ult i32 %goo_allocation, %goo_capacity
-  %goo_fits = and i1 %goo_in_capacity, %goo_has_space
-  br i1 %goo_fits, label %goo_append_record, label %goo_overflow
-
-goo_overflow:
-  %goo_overflow_flag = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 2, i32 1, i32 undef, i32 undef, i32 1)
-  br label %goo_finished
-
-goo_append_record:
+  %goo_nodes = lshr i32 %goo_buffer_words, 2
+  ; One atomic spare index per 64 pixels, rounded up to whole uint4 nodes.
+  %goo_rounded = add i32 %goo_pixel_count, 255
+  %goo_spares = lshr i32 %goo_rounded, 8
+  %goo_spare_base = add i32 %goo_pixel_count, 1
+  %goo_start = add i32 %goo_spare_base, %goo_spares
+  %goo_valid = icmp ule i32 %goo_start, %goo_nodes
   %goo_x_float = call float @dx.op.loadInput.f32(i32 4, i32 0, i32 0, i8 0, i32 undef)
   %goo_y_float = call float @dx.op.loadInput.f32(i32 4, i32 0, i32 0, i8 1, i32 undef)
   %goo_x = fptoui float %goo_x_float to i32
   %goo_y = fptoui float %goo_y_float to i32
   %goo_row = mul i32 %goo_y, %goo_width
   %goo_pixel = add i32 %goo_row, %goo_x
-  %goo_head = add i32 %goo_pixel, 4
-  %goo_node = add i32 %goo_allocation, 1
-  %goo_previous = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 8, i32 %goo_head, i32 undef, i32 undef, i32 %goo_node)
-  %goo_id_low = and i32 %goo_identity, 4095
-  %goo_node_depth = or i32 %goo_depth_prefix, %goo_id_low
+  %goo_inside_x = icmp ult i32 %goo_x, %goo_width
+  %goo_inside_y = icmp ult i32 %goo_y, %goo_height
+  %goo_inside = and i1 %goo_inside_x, %goo_inside_y
+  %goo_fits = and i1 %goo_inside, %goo_valid
+  br i1 %goo_fits, label %goo_prepare, label %goo_finished
+
+goo_prepare:
+  ; Zero-cleared uint4 nodes: next, owner + 1, two depth-ordered payloads.
+  %goo_key = add i32 %goo_identity, 1
+  %goo_head = add i32 %goo_pixel, 1
+  %goo_spare_words = shl i32 %goo_spare_base, 2
+  %goo_group = lshr i32 %goo_pixel, 6
+  %goo_spare = add i32 %goo_spare_words, %goo_group
+  %goo_capacity = sub i32 %goo_nodes, %goo_start
+  br label %goo_claim
+
+goo_claim:
+  ; Claim the preallocated pixel node or follow the append-only target chain.
+  %goo_index = phi i32 [ %goo_head, %goo_prepare ], [ %goo_next, %goo_follow ]
+  %goo_base = shl i32 %goo_index, 2
+  %goo_owner = add i32 %goo_base, 1
+  %goo_old = call i32 @dx.op.atomicCompareExchange.i32(i32 79, %dx.types.Handle %goo_pool, i32 %goo_owner, i32 undef, i32 undef, i32 0, i32 %goo_key)
+  %goo_new = icmp eq i32 %goo_old, 0
+  %goo_owner_key = and i32 %goo_old, 2147483647
+  %goo_same = icmp eq i32 %goo_owner_key, %goo_key
+  %goo_ours = or i1 %goo_new, %goo_same
+  br i1 %goo_ours, label %goo_store, label %goo_lookup
+
+goo_lookup:
+  %goo_link = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 2, i32 %goo_base, i32 undef, i32 undef, i32 0)
+  %goo_missing = icmp eq i32 %goo_link, 0
+  br i1 %goo_missing, label %goo_allocate, label %goo_follow
+
+goo_allocate:
+  ; Only unpublished candidates are recycled. Exchange takes exclusive ownership.
+  %goo_cached = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 8, i32 %goo_spare, i32 undef, i32 undef, i32 0)
+  %goo_empty = icmp eq i32 %goo_cached, 0
+  br i1 %goo_empty, label %goo_reserve, label %goo_publish
+
+goo_reserve:
+  %goo_request = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 0, i32 0, i32 undef, i32 undef, i32 1)
+  %goo_fresh = add i32 %goo_start, %goo_request
+  %goo_available = icmp ult i32 %goo_request, %goo_capacity
+  br i1 %goo_available, label %goo_publish, label %goo_overflow
+
+goo_publish:
+  ; A concurrent publisher wins the same link. Never overwrite a live chain.
+  %goo_candidate = phi i32 [ %goo_fresh, %goo_reserve ], [ %goo_cached, %goo_allocate ]
+  %goo_winner = call i32 @dx.op.atomicCompareExchange.i32(i32 79, %dx.types.Handle %goo_pool, i32 %goo_base, i32 undef, i32 undef, i32 0, i32 %goo_candidate)
+  %goo_won = icmp eq i32 %goo_winner, 0
+  br i1 %goo_won, label %goo_follow, label %goo_recycle
+
+goo_recycle:
+  ; A full cache simply drops the older spare; never spin on another GPU lane.
+  %goo_displaced = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 8, i32 %goo_spare, i32 undef, i32 undef, i32 %goo_candidate)
+  br label %goo_follow
+
+goo_follow:
+  %goo_next = phi i32 [ %goo_link, %goo_lookup ], [ %goo_candidate, %goo_publish ], [ %goo_winner, %goo_recycle ]
+  br label %goo_claim
+
+goo_overflow:
+  ; Reserve the high owner bit on the pixel head for incomplete coverage.
+  %goo_head_base = shl i32 %goo_head, 2
+  %goo_head_owner = add i32 %goo_head_base, 1
+  %goo_incomplete = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 2, i32 %goo_head_owner, i32 undef, i32 undef, i32 -2147483648)
+  %goo_overflow_flag = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 2, i32 1, i32 undef, i32 undef, i32 1)
+  br label %goo_finished
+
+goo_store:
+  ; Positive depth has 19 significant bits after masking. Both unsigned maxima
+  ; select the nearest depth, even when multiple meshes race for this target.
+  %goo_shifted = shl i32 %goo_depth_prefix, 1
+  %goo_order = xor i32 %goo_shifted, -8192
   %goo_green_bits = shl i32 %goo_g_byte, 8
   %goo_blue_bits = shl i32 %goo_b_byte, 16
   %goo_rg = or i32 %goo_r_byte, %goo_green_bits
   %goo_rgb = or i32 %goo_rg, %goo_blue_bits
-  %goo_id_high = lshr i32 %goo_identity, 12
-  %goo_id_high_bits = shl i32 %goo_id_high, 2
-  %goo_flags = or i32 %goo_id_high_bits, %goo_occlusion_bit
-  %goo_node_flags = or i32 %goo_flags, 0
-  %goo_node_offset = mul i32 %goo_allocation, 4
-  %goo_word0 = add i32 %goo_node_offset, %goo_nodes_start
-  %goo_word1 = add i32 %goo_word0, 1
-  %goo_word2 = add i32 %goo_word0, 2
-  %goo_word3 = add i32 %goo_word0, 3
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 %goo_word0, i32 undef, i32 %goo_previous, i32 0, i32 0, i32 0, i8 15)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 %goo_word1, i32 undef, i32 %goo_node_depth, i32 0, i32 0, i32 0, i8 15)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 %goo_word2, i32 undef, i32 %goo_rgb, i32 0, i32 0, i32 0, i8 15)
-  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 %goo_word3, i32 undef, i32 %goo_node_flags, i32 0, i32 0, i32 0, i8 15)
+  %goo_lo = and i32 %goo_rgb, 8191
+  %goo_hi = lshr i32 %goo_rgb, 13
+  %goo_flags = or i32 %goo_occlusion_bit, 0
+  %goo_flag_bits = shl i32 %goo_flags, 11
+  %goo_payload = or i32 %goo_hi, %goo_flag_bits
+  %goo_a = or i32 %goo_order, %goo_lo
+  %goo_b = or i32 %goo_order, %goo_payload
+  %goo_z = add i32 %goo_base, 2
+  %goo_w = add i32 %goo_base, 3
+  %goo_max_a = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 7, i32 %goo_z, i32 undef, i32 undef, i32 %goo_a)
+  %goo_max_b = call i32 @dx.op.atomicBinOp.i32(i32 78, %dx.types.Handle %goo_pool, i32 7, i32 %goo_w, i32 undef, i32 undef, i32 %goo_b)
+  %goo_primary = icmp eq i32 %goo_index, %goo_head
+  %goo_init = and i1 %goo_new, %goo_primary
+  br i1 %goo_init, label %goo_header, label %goo_finished
+
+goo_header:
+  %goo_set_width = call i32 @dx.op.atomicCompareExchange.i32(i32 79, %dx.types.Handle %goo_pool, i32 2, i32 undef, i32 undef, i32 0, i32 %goo_width)
+  %goo_first = icmp eq i32 %goo_set_width, 0
+  br i1 %goo_first, label %goo_height_store, label %goo_finished
+
+goo_height_store:
+  call void @dx.op.bufferStore.i32(i32 69, %dx.types.Handle %goo_pool, i32 3, i32 undef, i32 %goo_height, i32 0, i32 0, i32 0, i8 15)
   br label %goo_finished
 
 goo_finished:
   ret void
 }
+
+declare i32 @dx.op.atomicCompareExchange.i32(i32, %dx.types.Handle, i32, i32, i32, i32, i32) #1
 
 declare void @dx.op.bufferStore.i32(i32, %dx.types.Handle, i32, i32, i32, i32, i32, i32, i8)
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2
+
+- Fixed buffer error when "Show Outlines Through Other Targets" is enabled
+
 ## 1.3.1
 
 - Fixed for Patch 1.14

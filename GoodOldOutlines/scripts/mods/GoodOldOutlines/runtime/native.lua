@@ -13,6 +13,7 @@ if not declared then
 		int GoodOldOutlines_ConfigureLayers(int enabled, uint32_t* binding, char* error, int capacity);
 		const char* GoodOldOutlines_GetError(void);
 		int GoodOldOutlines_PollWarning(char* message, int capacity);
+		uint32_t GoodOldOutlines_PollLayerOverflow(void);
 		int GoodOldOutlines_Remove(char* error, int capacity);
 		typedef int GoodOldOutlines_RuntimeAbiDeclared;
 	]])
@@ -64,6 +65,10 @@ local function new(state)
 	end
 
 	function api.configure_layers(enabled)
+		-- A mod reload can retain the previous DLL until the game restarts.
+		if enabled and not pcall(function() return library().GoodOldOutlines_PollLayerOverflow end) then
+			return false, 0, "Layered outlines require the updated runtime and a game restart"
+		end
 		local binding = ffi.new("uint32_t[1]")
 		local ok, message = result(library().GoodOldOutlines_ConfigureLayers(enabled and 1 or 0, binding, error_buffer, ERROR_CAPACITY))
 		return ok, tonumber(binding[0]), message
@@ -86,6 +91,10 @@ local function new(state)
 		if code == 1 then
 			return ffi.string(error_buffer)
 		end
+	end
+
+	function api.poll_layer_overflow()
+		return tonumber(library().GoodOldOutlines_PollLayerOverflow())
 	end
 
 	return api
