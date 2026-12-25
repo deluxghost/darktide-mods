@@ -8,7 +8,7 @@ local MissionObjectiveTemplates = require("scripts/settings/mission_objective/mi
 local MissionGiverVoSettings = require("scripts/settings/dialogue/mission_giver_vo_settings")
 local DialogueSpeakerVoiceSettings = require("scripts/settings/dialogue/dialogue_speaker_voice_settings")
 local HavocSettings = require("scripts/settings/havoc_settings")
-local CampaignSettings = require("scripts/settings/campaign/campaign_settings")
+local Campaigns = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/campaigns")
 local HordesModeSettings = require("scripts/settings/hordes_mode_settings")
 local havoc_modifier_template = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/havoc_modifier_template")
 
@@ -66,47 +66,8 @@ local havoc_circumstances_per_theme = {
 		"ember_01_havoc",
 	},
 }
-local campaign_circumstances = {
-	["player-journey"] = {
-		player_journey_01 = 1,
-		player_journey_02 = 2,
-		player_journey_03 = 3,
-		player_journey_04 = 4,
-		player_journey_05 = 5,
-		player_journey_06_B = 6,
-		player_journey_06_A = 7,
-		player_journey_07_B = 8,
-		player_journey_07_A = 9,
-		player_journey_08 = 10,
-		player_journey_09 = 11,
-		player_journey_010 = 12,
-		player_journey_011_A = 13,
-		player_journey_012_A = 14,
-		player_journey_011_B = 15,
-		player_journey_013_A = 16,
-		player_journey_014 = 17,
-	},
-	["no-mans-land"] = {
-		story_nomansland_01 = 1,
-		story_nomansland_02 = 2,
-		story_nomansland_03 = 3,
-	},
-	spillway = {
-		story_spillway_01 = 1,
-		story_spillway_02 = 2,
-		story_spillway_03 = 3,
-	},
-}
-local function get_campaign(name)
-	for campaign, names in pairs(campaign_circumstances) do
-		if names[name] ~= nil then
-			return campaign
-		end
-	end
-	return nil
-end
-
 local settings = {
+	campaigns = Campaigns,
 	context_override = {
 		[TWINS_MISSION] = {
 			circumstance_name = {
@@ -357,18 +318,16 @@ settings.refresh = function ()
 				format_key = "format_expedition"
 			end
 			local display_name = circumstance.ui.display_name
-			local campaign = get_campaign(name)
+			local chapter = Campaigns.find_circumstance(name)
 			if havoc_circumstances_loc_fallback[name] then
 				display_name = havoc_circumstances_loc_fallback[name]
-			elseif campaign ~= nil then
-				local campaign_display = Localize(CampaignSettings[campaign].display_name)
-				local campaign_order = campaign_circumstances[campaign][name] or 0
-				display_name = Localize(display_name)
-				if campaign_order > 0 then
-					display_name = string.format("%s %02d: %s", campaign_display, campaign_order, display_name)
-				else
-					display_name = string.format("%s: %s", campaign_display, display_name)
-				end
+			elseif chapter ~= nil then
+				display_name = string.format(
+					"%s %02d: %s",
+					Campaigns.display_name(chapter.campaign_id),
+					chapter.number,
+					Localize(display_name)
+				)
 			end
 			local is_havoc = havoc_circumstances_lookup_unfiltered[name]
 			local reverse_display_name = is_havoc and string.format("%s: %s", HAVOC_LOC, display_name) or display_name

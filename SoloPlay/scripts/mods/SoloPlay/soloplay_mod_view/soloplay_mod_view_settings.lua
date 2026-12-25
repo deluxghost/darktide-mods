@@ -98,6 +98,8 @@ local view_settings = {
 		"normal_circumstance",
 		"normal_mission_giver",
 		"mortis_island",
+		"campaign_name",
+		"campaign_mission",
 		"havoc_mission",
 		"havoc_faction",
 		"havoc_mission_giver",
@@ -111,6 +113,7 @@ local view_settings = {
 	},
 	dropdown_related_ids = {
 		normal_mission = { "normal_circumstance", "normal_mission_giver" },
+		campaign_name = { "campaign_mission" },
 		havoc_mission = { "havoc_mission_giver" },
 	},
 	dropdown_setting_keys = {
@@ -122,6 +125,8 @@ local view_settings = {
 	},
 	dropdown_setting_default = {
 		normal_mission = "prologue",
+		campaign_name = "player-journey",
+		campaign_mission = "player_journey_01",
 		havoc_mission = "cm_raid",
 		havoc_faction = "mixed",
 		havoc_difficulty_circumstance = "mutator_increased_difficulty",

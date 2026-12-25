@@ -8,8 +8,11 @@ local NAVIGATION = {
 		"normal_circumstance",
 		"normal_mission_giver",
 		"mortis_island",
+		"campaign_name",
+		"campaign_mission",
 		"normal_start",
 		"mortis_start",
+		"campaign_start",
 	},
 	havoc = {
 		"havoc_mission",
@@ -45,6 +48,7 @@ local NAVIGATION = {
 local BUTTON_WIDGETS = {
 	normal_start = true,
 	mortis_start = true,
+	campaign_start = true,
 	havoc_modifier_lock = true,
 	havoc_randomize = true,
 	havoc_start = true,
@@ -59,6 +63,9 @@ local WIDGET_COLUMN = {
 	normal_start = 1,
 	mortis_island = 2,
 	mortis_start = 2,
+	campaign_name = 2,
+	campaign_mission = 2,
+	campaign_start = 2,
 	havoc_mission = 1,
 	havoc_faction = 1,
 	havoc_mission_giver = 1,
@@ -469,12 +476,6 @@ return function (View, settings, DifficultySelector)
 				end
 				return
 			end
-		elseif cur.name == "normal_mission_giver" and direction == "right" then
-			local target = self._widgets_by_name.mortis_island
-			if is_widget_enabled(target) then
-				self:_set_nav_widget(target)
-			end
-			return
 		elseif cur.name == "havoc_modifier_lock" and direction == "down" then
 			if self._modifier_customizable then
 				local mods = modifier_entries(self)

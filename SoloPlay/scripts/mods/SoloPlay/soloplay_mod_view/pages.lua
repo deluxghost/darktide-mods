@@ -9,6 +9,7 @@ local attach_options_popup = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/solop
 local STARTS = {
 	normal_start = "normal",
 	mortis_start = "mortis",
+	campaign_start = "campaign",
 	havoc_start = "havoc",
 	exp_start = "expedition",
 }
@@ -394,7 +395,9 @@ return function (View, defs, settings, blueprints, Dropdown, DifficultySelector)
 			self._widgets_by_name.unavailable.visible = unavailable
 				and (not custom_tab or not not custom_tab.show_unavailable)
 			for id in pairs(STARTS) do
-				self._widgets_by_name[id].content.hotspot.disabled = unavailable or modal
+				local missing_campaign = id == "campaign_start"
+					and not mod.settings.campaigns.get_chapter(self._current.campaign_name, self._current.campaign_mission)
+				self._widgets_by_name[id].content.hotspot.disabled = unavailable or modal or not not missing_campaign
 			end
 
 			local pointer_nav = self:_using_pointer_navigation()

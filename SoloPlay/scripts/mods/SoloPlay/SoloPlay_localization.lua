@@ -244,6 +244,31 @@ local localization = {
 		["zh-cn"] = "开始探险游戏",
 		["zh-tw"] = "開始探險遊戲",
 	},
+	button_start_campaign = {
+		en = "Start Campaign",
+		["zh-cn"] = "开始战役任务",
+		["zh-tw"] = "開始戰役任務",
+	},
+	tab_campaign = {
+		en = "Campaign",
+		["zh-cn"] = "战役",
+		["zh-tw"] = "戰役",
+	},
+	title_campaign_mode = {
+		en = "Campaign Mode",
+		["zh-cn"] = "战役模式",
+		["zh-tw"] = "戰役模式",
+	},
+	label_campaign = {
+		en = "Campaign",
+		["zh-cn"] = "战役",
+		["zh-tw"] = "戰役",
+	},
+	loading = {
+		en = "Loading...",
+		["zh-cn"] = "正在加载…",
+		["zh-tw"] = "正在載入…",
+	},
 	selected_count = {
 		en = "%d selected",
 		["zh-cn"] = "已选 %d 项",

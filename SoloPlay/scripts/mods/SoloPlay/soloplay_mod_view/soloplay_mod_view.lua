@@ -53,6 +53,10 @@ end
 
 SoloPlayModView._build_dropdown_definition = function (self, id)
 	local related_ids = view_settings.dropdown_related_ids[id] or {}
+	local empty_text
+	if id == "campaign_name" or id == "campaign_mission" then
+		empty_text = mod:localize("loading")
+	end
 	return {
 		id = id,
 		pivot = id,
@@ -60,6 +64,7 @@ SoloPlayModView._build_dropdown_definition = function (self, id)
 		area_width = id == "exp_store" and 340 or nil,
 		widget_type = "dropdown",
 		multi = view_settings.multi[id],
+		empty_text = empty_text,
 		on_activated = function (value, entry)
 			self._current[id] = value
 			mod:set(view_settings.dropdown_setting_keys[id], value)
@@ -115,14 +120,32 @@ SoloPlayModView.on_enter = function (self)
 	self:_setup_pages()
 end
 
+SoloPlayModView._refresh_campaign_options = function (self)
+	local selected = self._selected_setting
+	if selected then
+		local name = selected.name
+		if name == "normal_circumstance" or name == "campaign_name" or name == "campaign_mission" then
+			self:_set_exclusive_focus_on_setting(nil)
+		end
+	end
+	self:_recreate_dropdown("normal_circumstance")
+	self:_recreate_dropdown("campaign_name")
+	self:_recreate_dropdown("campaign_mission")
+	self:_refresh_interaction()
+end
+
 SoloPlayModView._recreate_dropdown = function (self, id)
 	self._options[id] = make_options[id](self._current)
-	self._current[id] = self:_load_dropdown_selection(
-		view_settings.dropdown_setting_keys[id],
-		self._options[id],
-		view_settings.dropdown_setting_default[id],
-		view_settings.multi[id]
-	)
+	if (id == "campaign_name" or id == "campaign_mission") and #self._options[id] == 0 then
+		self._current[id] = mod:get(view_settings.dropdown_setting_keys[id])
+	else
+		self._current[id] = self:_load_dropdown_selection(
+			view_settings.dropdown_setting_keys[id],
+			self._options[id],
+			view_settings.dropdown_setting_default[id],
+			view_settings.multi[id]
+		)
+	end
 	mod:set(view_settings.dropdown_setting_keys[id], self._current[id])
 	self._dropdown_widgets[id] = self:_setup_dropdown(self:_build_dropdown_definition(id))
 	if id == "havoc_circumstances" then

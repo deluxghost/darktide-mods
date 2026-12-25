@@ -171,7 +171,7 @@ node("tab_scroll_area", 80, 114, 1760, 64)
 node("tab_mask", 136, 100, 1648, 92, 4)
 local tabs = { "normal", "havoc", "expedition" }
 local titles = {
-	normal = mod:localize("tab_normal") .. " / " .. Localize("loc_horde_title"),
+	normal = mod:localize("tab_normal") .. " / " .. Localize("loc_horde_title") .. " / " .. mod:localize("tab_campaign"),
 	havoc = Localize("loc_havoc_name"),
 	expedition = Localize("loc_zone_expeditions"),
 }
@@ -383,10 +383,15 @@ for i, id in ipairs({ "mission", "side_mission", "circumstance", "mission_giver"
 	dropdown("normal_" .. id, 299, 286 + (i - 1) * 120, 550, mod:localize("label_" .. id))
 end
 dropdown("mortis_island", 1071, 286, 550, mod:localize("mortis_island"))
+label("campaign_title", 1071, 426, 550, mod:localize("title_campaign_mode"), true)
+dropdown("campaign_name", 1071, 526, 550, mod:localize("label_campaign"))
+dropdown("campaign_mission", 1071, 646, 550, mod:localize("label_mission"))
 local footer_button_y = 840
 local footer_difficulty_y = footer_button_y - 9
 button("normal_start", 361, footer_button_y, "button_start_normal")
-button("mortis_start", 1212, footer_button_y, "button_start_mortis")
+local right_button_offset = (Buttons.default_button.size[2] + 12) / 2
+button("mortis_start", 1212, footer_button_y - right_button_offset, "button_start_mortis")
+button("campaign_start", 1212, footer_button_y + right_button_offset, "button_start_campaign")
 difficulty("normal_difficulty", 792, footer_difficulty_y)
 
 page = "havoc"

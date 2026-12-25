@@ -18,6 +18,28 @@ local ExpeditionLevelsLoader = require("scripts/loading/loaders/expedition_level
 local SoloPlaySettings = mod:io_dofile("SoloPlay/scripts/mods/SoloPlay/SoloPlaySettings")
 mod.settings = SoloPlaySettings
 
+local function preload_campaigns(menu)
+	local profile = menu and menu._selected_profile
+	if not profile and menu and menu._character_profiles then
+		profile = menu._character_profiles[1]
+	end
+	SoloPlaySettings.campaigns.load(profile and profile.character_id)
+end
+
+mod:hook_safe(CLASS.MainMenuView, "_event_profiles_changed", preload_campaigns)
+
+SoloPlaySettings.campaigns.on_loaded = function ()
+	SoloPlaySettings.refresh()
+	local view = Managers.ui:view_instance("soloplay_mod_view")
+	if view then
+		view:_refresh_campaign_options()
+	end
+end
+
+mod.on_unload = function ()
+	SoloPlaySettings.campaigns.destroy()
+end
+
 if mod:get("havoc_circumstances") == nil then
 	local first, second = mod:get("havoc_circumstance1"), mod:get("havoc_circumstance2")
 	if first ~= nil or second ~= nil then
@@ -43,6 +65,8 @@ local DISTRIBUTION_TYPES = PickupSettings.distribution_types
 
 mod.on_all_mods_loaded = function ()
 	mod.load_package("packages/ui/views/end_player_view/end_player_view")
+	local menu = Managers.ui and Managers.ui:view_instance("main_menu_view")
+	preload_campaigns(menu)
 end
 
 mod.is_soloplay = function ()
@@ -142,6 +166,25 @@ mod.gen_mortis_mission_context = function ()
 	local island = mod:get("choose_mortis_island")
 	mod:set("_horde_selected_island", SoloPlaySettings.loc.mortis_islands[island] and island or "")
 	return shared_difficulty_context("psykhanium")
+end
+
+mod.gen_campaign_mission_context = function ()
+	local chapter = SoloPlaySettings.campaigns.get_chapter(
+		mod:get("campaign_name"),
+		mod:get("campaign_mission")
+	)
+	if not chapter then
+		return nil
+	end
+	local context = shared_difficulty_context(chapter.mission_name)
+	context.circumstance_name = chapter.circumstance_name
+	context.mission_giver_vo_override = chapter.mission_giver_vo_override
+	context.side_mission = "default"
+	local overrides = SoloPlaySettings.context_override[chapter.mission_name]
+	for key, setting in pairs(overrides or {}) do
+		context[key] = type(setting.value) == "table" and table.clone(setting.value) or setting.value
+	end
+	return context
 end
 
 mod.gen_expedition_mission_context = function ()
@@ -351,6 +394,7 @@ end)
 local context_generators = {
 	normal = "gen_normal_mission_context",
 	mortis = "gen_mortis_mission_context",
+	campaign = "gen_campaign_mission_context",
 	havoc = "gen_havoc_mission_context",
 	expedition = "gen_expedition_mission_context",
 }
@@ -430,6 +474,15 @@ end
 
 mod.start_game = function (mode)
 	mode = mode or "normal"
+	if mode == "campaign" then
+		local chapter = SoloPlaySettings.campaigns.get_chapter(
+			mod:get("campaign_name"),
+			mod:get("campaign_mission")
+		)
+		if not chapter then
+			return
+		end
+	end
 	if not mod.can_start_game() then
 		mod:notify(mod:localize("msg_not_in_hub_or_mission"))
 		return

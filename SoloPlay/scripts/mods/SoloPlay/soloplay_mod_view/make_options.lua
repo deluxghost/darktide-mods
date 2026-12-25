@@ -1,6 +1,7 @@
 local mod = get_mod("SoloPlay")
 local settings = mod.settings
 local flags = require("scripts/settings/expeditions/expedition_mission_flags")
+local CircumstanceTemplates = require("scripts/settings/circumstance/circumstance_templates")
 
 local options = {}
 
@@ -45,6 +46,34 @@ end
 
 function options.normal_side_mission()
 	return catalog("side_missions", settings.loc.side_missions, mod:localize("default_text_none"))
+end
+
+function options.campaign_name()
+	local result = {}
+	for _, campaign in ipairs(settings.campaigns.list) do
+		result[#result + 1] = option(campaign.id, settings.campaigns.display_name(campaign.id))
+	end
+	return result
+end
+
+function options.campaign_mission(current)
+	local result = {}
+	local campaign = settings.campaigns.get_campaign(current.campaign_name)
+	if not campaign then
+		return result
+	end
+	for _, chapter in ipairs(campaign.missions) do
+		local circumstance = chapter.circumstance_name
+		local ui = CircumstanceTemplates[circumstance].ui
+		local mission_name = settings.loc.missions[chapter.mission_name]
+		local description = ui.description and Localize(ui.description)
+		result[#result + 1] = option(
+			circumstance,
+			string.format("%02d. %s", chapter.number, Localize(ui.display_name)),
+			description and string.format("%s\n\n%s", mission_name, description) or mission_name
+		)
+	end
+	return result
 end
 
 function options.normal_circumstance(current)

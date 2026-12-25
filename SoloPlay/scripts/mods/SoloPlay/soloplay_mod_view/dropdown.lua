@@ -73,7 +73,11 @@ function Dropdown.update(view, widget, input)
 		c.value_text = #value == 0 and mod:localize("default_text_none")
 			or (#value == 1 and (first and first.display_name or "") or mod:localize("selected_count", #value))
 	else
-		c.value_text = first and first.display_name or ""
+		if first then
+			c.value_text = first.display_name
+		else
+			c.value_text = entry.empty_text or ""
+		end
 		if entry.id == "exp_daytime" and entry.locked then
 			c.value_text = c.options_by_id.dark.display_name .. " "
 		end

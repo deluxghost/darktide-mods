@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.0
+
+- Added Campaign mode
+
 ## 2.7.4
 
 - Added a Default Tab option in Local Game Options (defaults to Last Opened)
