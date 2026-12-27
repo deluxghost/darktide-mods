@@ -92,7 +92,7 @@ function catalog.load(character_id)
 		return
 	end
 
-	local player = Managers.player:local_player(1)
+	local player = Managers.player:local_player_safe(1)
 	local service = Managers.data_service.mission_board
 	if not player or not service then
 		return

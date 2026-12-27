@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.8.1
+
+- Fixed a crash that could occur when preloading campaign data during game startup
+
 ## 2.8.0
 
 - Added Campaign mode
