@@ -157,6 +157,7 @@ local builtin_components = {
 	mod.load_module("components/assault"),
 	mod.load_module("components/spray_n_pray"),
 	mod.load_module("components/shotgun"),
+	mod.load_module("components/x_shotgun"),
 	mod.load_module("components/shotgun_wide"),
 	mod.load_module("components/flamer"),
 	mod.load_module("components/bfg"),

@@ -363,6 +363,10 @@ return {
 	crosshair_genius_component_shotgun = {
 		en = Localize("loc_setting_crosshair_type_override_shotgun"),
 	},
+	crosshair_genius_component_x_shotgun = {
+		en = "Diagonal " .. Localize("loc_setting_crosshair_type_override_shotgun"),
+		["zh-cn"] = "斜向" .. Localize("loc_setting_crosshair_type_override_shotgun"),
+	},
 	crosshair_genius_component_shotgun_wide = {
 		en = "Wider " .. Localize("loc_setting_crosshair_type_override_shotgun"),
 		["zh-cn"] = "宽" .. Localize("loc_setting_crosshair_type_override_shotgun"),

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+
+- Added the Diagonal Spreadshot built-in crosshair component
+
 ## 1.3.1
 
 - Fixed a crash when displaying a crosshair that uses the Chevron component
