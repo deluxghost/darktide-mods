@@ -259,6 +259,10 @@ mod:hook(MechanismManager, "profile_changes_are_allowed", function (func, self)
 	return func(self)
 end)
 
+if ConnectionManager.reset_seed == nil then
+	ConnectionManager.reset_seed = function () end
+end
+
 mod:hook(ConnectionManager, "send_rpc_server", function (func, self, rpc_name, ...)
 	if rpc_name == "rpc_notify_profile_changed" and ProfileUpdates.intercept_client_notification(...) then
 		return

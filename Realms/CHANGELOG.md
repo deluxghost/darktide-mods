@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2
+
+- Fixed a crash that could occur when entering the Psykhanium while reusing an existing Realms host
+
 ## 1.6.1
 
 - Improved P2P networking stability and performance
