@@ -6,6 +6,8 @@ local ModalHelpers = mod.load_module("views/elements/modal_helpers")
 local NativeDropdown = mod.load_module("views/elements/native_dropdown")
 local ViewElementColorPicker = mod.load_module("views/elements/color_picker/color_picker")
 local ViewElementCrosshairPicker = mod.load_module("views/elements/crosshair_picker")
+local Filter = mod.load_module("views/crosshair_genius_rules_view/rule_filter")
+local FilterMenu = mod.load_module("views/crosshair_genius_rules_view/rule_filter_menu")
 local definitions = mod.load_module("views/crosshair_genius_rules_view/crosshair_genius_rules_view_definitions")
 local EntryBuilders = mod.load_module("views/crosshair_genius_rules_view/crosshair_genius_rules_view_entry_builders")
 local attach_list_methods = mod.load_module("views/crosshair_genius_rules_view/crosshair_genius_rules_view_list")
@@ -25,7 +27,7 @@ CrosshairGeniusRulesView.ui_renderer = function (self)
 end
 
 CrosshairGeniusRulesView.has_active_overlay = function (self)
-	return self._dropdown_menu ~= nil or self._crosshair_picker ~= nil or self._color_picker ~= nil
+	return self._filter_menu ~= nil or self._dropdown_menu ~= nil or self._crosshair_picker ~= nil or self._color_picker ~= nil
 end
 
 CrosshairGeniusRulesView.is_editing_text = function (self)
@@ -51,6 +53,7 @@ CrosshairGeniusRulesView._reset_dirty = function (self)
 		header = false,
 		list_rebuild = false,
 		list_sync = false,
+		list_layout = false,
 		reset_detail_scroll = false,
 	}
 end
@@ -97,6 +100,8 @@ CrosshairGeniusRulesView.on_enter = function (self)
 	CrosshairGeniusRulesView.super.on_enter(self)
 
 	self._show_builtin_rules = false
+	self._filters = {}
+	self._catalog_generation = mod.crosshair_catalog:generation()
 	self:_reset_dirty()
 	self:_init_gamepad_navigation()
 	self._drag_state = {
@@ -123,6 +128,7 @@ end
 
 CrosshairGeniusRulesView.on_exit = function (self)
 	self._destroyed = true
+	FilterMenu.close(self)
 	ModalHelpers.dismiss_popup(self._delete_popup_id)
 	self._delete_popup_id = nil
 	self:_cancel_drag()
@@ -133,7 +139,7 @@ CrosshairGeniusRulesView._on_navigation_input_changed = function (self)
 	CrosshairGeniusRulesView.super._on_navigation_input_changed(self)
 	self:_sync_header_buttons()
 	self:_sync_right_gamepad_focus(false)
-	self:_mark_dirty({ list_sync = true })
+	self:_mark_dirty({ list_layout = true })
 end
 
 CrosshairGeniusRulesView._setup_input_legend = function (self)
@@ -156,6 +162,7 @@ end
 CrosshairGeniusRulesView._setup_controls = function (self)
 	local w = self._widgets_by_name
 
+	w.filter_button.content.hotspot.pressed_callback = callback(self, "_open_filter")
 	w.add_rule_button.content.hotspot.pressed_callback = callback(self, "_on_create_rule_pressed")
 	w.add_condition_button.content.hotspot.pressed_callback = callback(self, "_on_add_condition_pressed")
 	w.add_action_button.content.hotspot.pressed_callback = callback(self, "_on_add_action_pressed")
@@ -207,6 +214,7 @@ CrosshairGeniusRulesView._set_grids_input_disabled = function (self, disabled)
 	local w = self._widgets_by_name
 
 	if w then
+		w.filter_button.content.hotspot.disabled = disabled
 		if disabled then
 			if w.add_rule_button then
 				w.add_rule_button.content.hotspot.disabled = true
@@ -262,7 +270,7 @@ CrosshairGeniusRulesView.can_toggle_selected_rule = function (self, expected_ena
 end
 
 CrosshairGeniusRulesView.can_move_selected_rule = function (self, delta)
-	if self:has_active_overlay() then
+	if next(self._filters) or self:has_active_overlay() then
 		return false
 	end
 
@@ -290,11 +298,10 @@ end
 CrosshairGeniusRulesView._sync_header_buttons = function (self)
 	local w = self._widgets_by_name
 	local rule = self:_selected_rule()
-	local using_cursor = Managers.ui:using_cursor_navigation()
-	local editable = using_cursor and rule ~= nil and not rule.builtin
+	local editable = rule ~= nil and not rule.builtin
 
 	if w.add_rule_button then
-		w.add_rule_button.content.hotspot.disabled = not using_cursor or mod.rule_store:is_damaged()
+		w.add_rule_button.content.hotspot.disabled = mod.rule_store:is_damaged()
 	end
 
 	w.add_condition_button.content.hotspot.disabled = not editable or not mod.rule_store:can_append(rule.conditions)
@@ -465,14 +472,8 @@ CrosshairGeniusRulesView._present_actions_grid = function (self, preserve_scroll
 end
 
 CrosshairGeniusRulesView._refresh_all = function (self)
-	if self._selected_rule_id and not self:_get_rule_by_id(self._selected_rule_id) then
-		local rules = mod.rule_store:rules()
-
-		self._selected_rule_id = rules[1] and rules[1].id or nil
-	end
-
-	self:_sync_header_buttons()
 	self:_present_rule_list()
+	self:_sync_header_buttons()
 	self:_present_conditions_grid(false)
 	self:_present_actions_grid(false)
 end
@@ -491,32 +492,35 @@ CrosshairGeniusRulesView._flush_dirty = function (self)
 	local header = d.header
 	local reset_detail_scroll = d.reset_detail_scroll
 
-	if not (list_rebuild or list_sync or conditions or actions or header) then
+	if not (list_rebuild or list_sync or d.list_layout or conditions or actions or header) then
 		return
 	end
 
 	self:_reset_dirty()
 
-	if self._selected_rule_id and not self:_get_rule_by_id(self._selected_rule_id) then
-		local rules = mod.rule_store:rules()
+	if list_rebuild or (list_sync and next(self._filters)) then
+		local previous = self._selected_rule_id
 
-		self._selected_rule_id = rules[1] and rules[1].id or nil
-		self:_reset_right_nav_memory()
-		header = true
-		conditions = true
-		actions = true
-		reset_detail_scroll = true
+		self:_present_rule_list(d.reveal_selection)
+		if previous ~= self._selected_rule_id then
+			self:close_dropdown_menu()
+			self._pending_focus_after_conditions = nil
+			self._pending_focus_after_actions = nil
+			self._nav_region = "rules"
+			self:_reset_right_nav_memory()
+			header = true
+			conditions = true
+			actions = true
+			reset_detail_scroll = true
+		end
+	elseif list_sync or d.list_layout then
+		self:_sync_rule_list_widgets()
 	end
 
 	local preserve_detail_scroll = not reset_detail_scroll
 
 	if header or conditions or actions then
 		self:_sync_header_buttons()
-	end
-	if list_rebuild then
-		self:_present_rule_list()
-	elseif list_sync then
-		self:_sync_rule_list_widgets()
 	end
 	if conditions then
 		self:_present_conditions_grid(preserve_detail_scroll)
@@ -656,10 +660,14 @@ CrosshairGeniusRulesView._on_create_rule_pressed = function (self)
 	)
 
 	if rule then
+		if next(self._filters) and not Filter.matches(rule, self._filters) then
+			table.clear(self._filters)
+		end
 		self._selected_rule_id = rule.id
 		self:_reset_right_nav_memory()
 		self:_mark_dirty({
 			list_rebuild = true,
+			reveal_selection = true,
 			header = true,
 			conditions = true,
 			actions = true,
@@ -671,7 +679,7 @@ end
 CrosshairGeniusRulesView._on_toggle_selected_rule = function (self)
 	local rule = self:_selected_rule()
 
-	if rule and not rule.builtin then
+	if rule and not rule.builtin and not self:has_active_overlay() then
 		mod.rule_store:set_rule_enabled(rule.id, not rule.enabled)
 		self:_mark_dirty({
 			header = true,
@@ -683,7 +691,7 @@ end
 CrosshairGeniusRulesView._on_move_selected_up = function (self)
 	local rule = self:_selected_rule()
 
-	if rule and not rule.builtin and mod.rule_store:move_rule(rule.id, -1) then
+	if self:can_move_selected_rule(-1) and mod.rule_store:move_rule(rule.id, -1) then
 		self:_mark_dirty({ list_rebuild = true })
 	end
 end
@@ -691,28 +699,30 @@ end
 CrosshairGeniusRulesView._on_move_selected_down = function (self)
 	local rule = self:_selected_rule()
 
-	if rule and not rule.builtin and mod.rule_store:move_rule(rule.id, 1) then
+	if self:can_move_selected_rule(1) and mod.rule_store:move_rule(rule.id, 1) then
 		self:_mark_dirty({ list_rebuild = true })
 	end
 end
 
 CrosshairGeniusRulesView._delete_rule_by_id = function (self, rule_id)
-	local _, idx = mod.rule_store:get(rule_id)
+	local selection_changed = self._selected_rule_id == rule_id
+	local neighbor
 
-	if not idx then
-		return
+	if selection_changed then
+		local visible = self._visible_rules
+		for i, rule in ipairs(visible) do
+			if rule.id == rule_id then
+				local adjacent = visible[i + 1] or visible[i - 1]
+				neighbor = adjacent and adjacent.id
+				break
+			end
+		end
 	end
 
 	if mod.rule_store:delete_rule(rule_id) then
-		local selection_changed = false
-
-		if self._selected_rule_id == rule_id then
-			local rules = mod.rule_store:rules()
-			local next_rule = rules[math.min(idx, #rules)]
-
-			self._selected_rule_id = next_rule and next_rule.id or nil
+		if selection_changed then
+			self._selected_rule_id = neighbor
 			self:_reset_right_nav_memory()
-			selection_changed = true
 		end
 
 		self:_mark_dirty({
@@ -791,13 +801,34 @@ CrosshairGeniusRulesView._on_add_action_pressed = function (self)
 	self:_mark_actions_dirty()
 end
 
+CrosshairGeniusRulesView._open_filter = FilterMenu.open
+
 CrosshairGeniusRulesView.update = function (self, dt, t, input_service)
+	local generation = mod.crosshair_catalog:generation()
+	if self._catalog_generation ~= generation then
+		self._catalog_generation = generation
+		if self._filter_menu then
+			FilterMenu.refresh_catalog(self)
+			self._filter_menu.changed = true
+		elseif self._filters.crosshair then
+			Filter.rows(self._filters)
+		end
+		self:_mark_dirty({ actions = true, list_rebuild = true })
+	end
+
 	if self._pending_restore_input then
 		self._pending_restore_input = false
 
 		if not self:has_active_overlay() then
 			self:_set_grids_input_disabled(false)
 		end
+	end
+
+	if self._filter_menu and input_service and not input_service:is_null_service() then
+		FilterMenu.update(self, dt, input_service)
+		input_service = input_service:null_service()
+	elseif self._filter_menu then
+		FilterMenu.clear_hover(self._filter_menu)
 	end
 
 	self:_flush_dirty()
@@ -820,12 +851,20 @@ CrosshairGeniusRulesView.draw = function (self, dt, t, input_service, layer)
 		UIRenderer.add_render_pass(self._ui_renderer, 1, "to_screen", false)
 	end
 
-	local draw_input = self._pending_restore_input and input_service and input_service:null_service() or input_service
+	local draw_input = (self._filter_menu or self._pending_restore_input) and input_service and input_service:null_service() or input_service
 
 	CrosshairGeniusRulesView.super.draw(self, dt, t, draw_input, layer)
+	if self._filter_menu then
+		FilterMenu.draw(self, dt, draw_input)
+	end
 end
 
 CrosshairGeniusRulesView._on_back_pressed = function (self)
+	if self._filter_menu then
+		FilterMenu.back(self)
+
+		return
+	end
 	if self._dropdown_menu then
 		self:close_dropdown_menu()
 

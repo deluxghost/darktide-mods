@@ -1,4 +1,5 @@
 local mod = get_mod("CrosshairGenius")
+local Filter = mod.load_module("views/crosshair_genius_rules_view/rule_filter")
 local Text = require("scripts/utilities/ui/text")
 local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
 local UIPasses = require("scripts/managers/ui/ui_passes")
@@ -195,7 +196,7 @@ local function build_measured_summary(ui_renderer, tokens, empty_text, avail_w)
 end
 
 return function (CrosshairGeniusRulesView, definitions)
-CrosshairGeniusRulesView._build_rule_card_entry = function (self, rule, user_index, user_count)
+CrosshairGeniusRulesView._build_rule_card_entry = function (self, rule, user_index, validation)
 	local is_builtin = rule.builtin == true
 	local using_cursor = Managers.ui:using_cursor_navigation()
 	local layout = definitions.layout
@@ -232,15 +233,18 @@ CrosshairGeniusRulesView._build_rule_card_entry = function (self, rule, user_ind
 		avail_w
 	)
 
-	local invalid_reason = not is_builtin and mod.rule_actions.rule_invalid_reason(rule, mod.crosshair_catalog) or nil
+	if not is_builtin and validation == nil then
+		validation = mod.rule_actions.rule_invalid_reason(rule, mod.crosshair_catalog)
+	end
 
 	return {
 		widget_type = "rule",
 		rule_id = rule.id,
 		user_index = user_index,
+		filtered = next(self._filters) ~= nil,
 		is_builtin = is_builtin,
 		enabled = rule.enabled == true,
-		invalid_reason = invalid_reason,
+		invalid_reason = not is_builtin and validation or nil,
 		cond_text = cond_text,
 		cond_more = cond_more,
 		act_text = act_text,
@@ -271,17 +275,22 @@ CrosshairGeniusRulesView._sync_rule_list_widgets = function (self)
 		return
 	end
 
-	local user_count = #mod.rule_store:rules()
+	local user_rules = mod.rule_store:rules()
 
 	for i = 1, #widgets do
 		local content = widgets[i].content
 		local entry = content and content.entry
 
 		if entry and entry.widget_type == "rule" and entry.rule_id then
-			local rule, user_index = self:_get_rule_by_id(entry.rule_id)
+			local user_index = entry.user_index
+			local rule = user_index and user_rules[user_index]
+
+			if not rule or rule.id ~= entry.rule_id then
+				rule, user_index = self:_get_rule_by_id(entry.rule_id)
+			end
 
 			if rule then
-				local updated = self:_build_rule_card_entry(rule, user_index, user_count)
+				local updated = self:_build_rule_card_entry(rule, user_index)
 
 				content.is_enabled = updated.enabled == true
 				content.is_invalid = updated.invalid_reason ~= nil
@@ -295,33 +304,64 @@ CrosshairGeniusRulesView._sync_rule_list_widgets = function (self)
 	end
 end
 
-CrosshairGeniusRulesView._present_rule_list = function (self)
+CrosshairGeniusRulesView._present_rule_list = function (self, reveal_selection)
 	local scroll_progress = self._rule_list_grid:scrollbar_progress()
 	local user_rules = mod.rule_store:rules()
-	local layout = {}
+	local layout, visible = {}, {}
+	local active = next(self._filters) ~= nil
+	local selected, total = false, 0
 
-	if self._show_builtin_rules then
-		layout[#layout + 1] = {
-			widget_type = "section_divider",
-			title = mod:localize("crosshair_genius_rule_section_user"),
-		}
-	end
+	local menu = self._filter_menu
+	local function append(rules, section)
+		local start = #visible
+		local divider
 
-	for i = 1, #user_rules do
-		layout[#layout + 1] = self:_build_rule_card_entry(user_rules[i], i, #user_rules)
-	end
-
-	if self._show_builtin_rules then
-		layout[#layout + 1] = {
-			widget_type = "section_divider",
-			title = mod:localize("crosshair_genius_rule_section_builtin"),
-		}
-
-		local builtins = mod.builtin_rules or {}
-
-		for i = 1, #builtins do
-			layout[#layout + 1] = self:_build_rule_card_entry(builtins[i], nil, #user_rules)
+		if self._show_builtin_rules then
+			divider = { widget_type = "section_divider", title = mod:localize(section) }
+			layout[#layout + 1] = divider
 		end
+
+		total = total + #rules
+		for i, rule in ipairs(rules) do
+			local matches, validation = true
+			if active then
+				matches, validation = Filter.matches(rule, self._filters)
+			end
+			if matches then
+				visible[#visible + 1] = rule
+				selected = selected or self._selected_rule_id == rule.id
+				if menu and menu.selection == rule.id then
+					self._selected_rule_id = rule.id
+					selected = true
+				end
+				layout[#layout + 1] = self:_build_rule_card_entry(rule, not rule.builtin and i or nil, validation)
+			end
+		end
+
+		if active and divider then
+			divider.title = string.format("%s   %d / %d", divider.title, #visible - start, #rules)
+		end
+		if active and #visible == start then
+			layout[#layout + 1] = { widget_type = "hint", text = mod:localize("crosshair_genius_filter_no_matches") }
+		end
+	end
+
+	append(user_rules, "crosshair_genius_rule_section_user")
+	if self._show_builtin_rules then
+		append(mod.builtin_rules or {}, "crosshair_genius_rule_section_builtin")
+	end
+
+	self._visible_rules = visible
+
+	local header = mod:localize("crosshair_genius_crosshair_rules")
+	local widgets = self._widgets_by_name
+
+	widgets.filter_button.content.active = active
+	widgets.left_header.content.title = active and string.format("%s   %d / %d", header, #visible, total) or header
+
+	if not selected then
+		self._selected_rule_id = visible[1] and visible[1].id or nil
+		scroll_progress = 0
 	end
 
 	self._rule_list_grid:present_grid_layout(
@@ -334,7 +374,9 @@ CrosshairGeniusRulesView._present_rule_list = function (self)
 		function ()
 			self._rule_list_grid:set_handle_grid_navigation(false)
 
-			if scroll_progress then
+			if reveal_selection then
+				self:_scroll_rule_list_to_selected()
+			elseif scroll_progress then
 				self._rule_list_grid:set_scrollbar_progress(scroll_progress, true)
 			end
 		end
@@ -365,7 +407,7 @@ CrosshairGeniusRulesView._update_drag_auto_scroll = function (self, dt, input_se
 	if not ds or not ds.active then
 		return
 	end
-	if not input_service or input_service:is_null_service() or self:has_active_overlay() or not Managers.ui:using_cursor_navigation()
+	if next(self._filters) or not input_service or input_service:is_null_service() or self:has_active_overlay() or not Managers.ui:using_cursor_navigation()
 		or not input_service:get("left_hold")
 	then
 		return
@@ -457,7 +499,7 @@ CrosshairGeniusRulesView._update_drag_and_drop = function (self, input_service)
 	local ds = self._drag_state
 	local indicator = self._widgets_by_name.drag_indicator
 
-	if not input_service or input_service:is_null_service() or self:has_active_overlay() or not Managers.ui:using_cursor_navigation() then
+	if next(self._filters) or not input_service or input_service:is_null_service() or self:has_active_overlay() or not Managers.ui:using_cursor_navigation() then
 		self:_cancel_drag()
 
 		return
@@ -642,19 +684,8 @@ CrosshairGeniusRulesView._handle_gamepad_list_navigation = function (self, input
 		return
 	end
 
-	local all = {}
-	local user_rules = mod.rule_store:rules()
+	local all = self._visible_rules
 
-	for i = 1, #user_rules do
-		all[#all + 1] = user_rules[i]
-	end
-	if self._show_builtin_rules then
-		local builtins = mod.builtin_rules or {}
-
-		for i = 1, #builtins do
-			all[#all + 1] = builtins[i]
-		end
-	end
 	if #all == 0 then
 		return
 	end

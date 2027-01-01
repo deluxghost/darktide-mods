@@ -2,6 +2,7 @@ local mod = get_mod("CrosshairGenius")
 local ScrollbarPassTemplates = require("scripts/ui/pass_templates/scrollbar_pass_templates")
 local UIFontSettings = require("scripts/managers/ui/ui_font_settings")
 local UISoundEvents = require("scripts/settings/ui/ui_sound_events")
+local UIRenderer = require("scripts/managers/ui/ui_renderer")
 local UIWidget = require("scripts/managers/ui/ui_widget")
 local ModalHelpers = mod.load_module("views/elements/modal_helpers")
 local create_view_background = ModalHelpers.create_view_background
@@ -126,22 +127,28 @@ local function create_header(scenegraph_id, text, hint_text)
 			pass_type = "text",
 			value = hint_text,
 			style = hint_style,
-			change_function = function (_content, style)
-				style.offset[1] = Managers.ui:using_cursor_navigation() and -58 or -16
-			end,
 		}
 	end
 
 	return UIWidget.create_definition(passes, scenegraph_id)
 end
 
-local function create_plus_button(scenegraph_id)
+-- Gui.triangle expects vertices immediately after the GUI, without the grid render-pass arguments.
+local function draw_funnel_triangle(_pass, renderer, style, _content, position, size)
+	UIRenderer.draw_triangle({
+		gui = renderer.gui,
+		scale = renderer.scale,
+		render_settings = renderer.render_settings,
+	}, position, size, style)
+end
+
+local function create_header_button(scenegraph_id, filter)
 	local plus_color = Color.terminal_text_header(255, true)
 	local cursor_only = function ()
 		return Managers.ui:using_cursor_navigation()
 	end
 
-	return UIWidget.create_definition({
+	local passes = {
 		{
 			content_id = "hotspot",
 			pass_type = "hotspot",
@@ -160,10 +167,9 @@ local function create_plus_button(scenegraph_id)
 				hover_color = { 255, 84, 114, 90 },
 				disabled_color = { 120, 34, 44, 38 },
 			},
-			visibility_function = cursor_only,
 			change_function = function (content, style)
 				local hotspot = content.hotspot
-				local target = hotspot.disabled and style.disabled_color or hotspot.is_hover and style.hover_color or style.default_color
+				local target = hotspot.disabled and style.disabled_color or cursor_only() and hotspot.is_hover and style.hover_color or style.default_color
 
 				copy_color(style.color, target)
 			end,
@@ -177,37 +183,51 @@ local function create_plus_button(scenegraph_id)
 				selected_color = Color.terminal_frame_selected(255, true),
 				offset = { 0, 0, 2 },
 			},
-			visibility_function = cursor_only,
 			change_function = function (content, style)
 				local hotspot = content.hotspot
-				local target = (not hotspot.disabled and hotspot.is_hover) and style.selected_color or style.default_color
+				local target = (not hotspot.disabled and cursor_only() and hotspot.is_hover) and style.selected_color or style.default_color
 
 				copy_color(style.color, target)
 			end,
 		},
-		{
-			pass_type = "rect",
+	}
+
+	local function shape(pass_type, size, offset, corners)
+		passes[#passes + 1] = {
+			pass_type = corners and "logic" or pass_type,
+			value = corners and draw_funnel_triangle or nil,
 			style = {
-				horizontal_alignment = "center",
-				vertical_alignment = "center",
-				size = { 16, 2 },
-				offset = { 0, 0, 4 },
+				horizontal_alignment = "left",
+				vertical_alignment = "top",
+				size = size,
+				offset = offset,
+				triangle_corners = corners,
 				color = table.clone(plus_color),
 			},
-			visibility_function = cursor_only,
-		},
-		{
-			pass_type = "rect",
+		}
+	end
+
+	if filter then
+		shape("triangle", nil, { 0, 0, 4 }, { { 8, 8 }, { 17, 21 }, { 26, 8 } })
+		shape("triangle", nil, { 0, 0, 4 }, { { 15, 23.5 }, { 15, 28.5 }, { 19, 26 } })
+		shape("rect", { 4, 13 }, { 15, 13, 4 })
+		passes[#passes + 1] = {
+			pass_type = "circle",
 			style = {
-				horizontal_alignment = "center",
-				vertical_alignment = "center",
-				size = { 2, 16 },
-				offset = { 0, 0, 4 },
-				color = table.clone(plus_color),
+				size = { 7, 7 },
+				offset = { 26, 1, 5 },
+				color = { 255, 247, 69, 59 },
 			},
-			visibility_function = cursor_only,
-		},
-	}, scenegraph_id)
+			visibility_function = function (content)
+				return content.active
+			end,
+		}
+	else
+		shape("rect", { 16, 2 }, { 9, 16, 4 })
+		shape("rect", { 2, 16 }, { 16, 9, 4 })
+	end
+
+	return UIWidget.create_definition(passes, scenegraph_id)
 end
 
 local scenegraph_definition = {
@@ -232,6 +252,11 @@ local scenegraph_definition = {
 		parent = "left_panel",
 		size = { LEFT_WIDTH, HEADER_HEIGHT },
 		position = { 0, 0, 2 },
+	},
+	filter_button = {
+		parent = "left_header",
+		size = { 34, 34 },
+		position = { LEFT_WIDTH - 86, 7, 4 },
 	},
 	add_rule_button = {
 		parent = "left_header",
@@ -322,7 +347,8 @@ local widget_definitions = {
 	background = create_view_background("rules_screen"),
 	left_panel = create_panel("left_panel"),
 	left_header = create_header("left_header", mod:localize("crosshair_genius_crosshair_rules")),
-	add_rule_button = create_plus_button("add_rule_button"),
+	filter_button = create_header_button("filter_button", true),
+	add_rule_button = create_header_button("add_rule_button"),
 	drag_indicator = UIWidget.create_definition({
 		{
 			pass_type = "rect",
@@ -342,20 +368,30 @@ local widget_definitions = {
 		mod:localize("crosshair_genius_rule_conditions_header"),
 		mod:localize("crosshair_genius_rule_conditions_all_match")
 	),
-	add_condition_button = create_plus_button("add_condition_button"),
+	add_condition_button = create_header_button("add_condition_button"),
 	actions_panel = create_panel("actions_panel"),
 	actions_header = create_header("actions_header", mod:localize("crosshair_genius_rule_actions_header")),
-	add_action_button = create_plus_button("add_action_button"),
+	add_action_button = create_header_button("add_action_button"),
 }
 
 local legend_inputs = {
+	{
+		input_action = "navigate_secondary_left_pressed",
+		on_pressed_callback = "_open_filter",
+		display_name = "loc_cg_legend_filter",
+		alignment = "right_alignment",
+		visibility_function = function (parent)
+			return not parent._using_cursor_navigation and parent:is_left_region_focused()
+				and not parent:has_active_overlay() and not parent._pending_restore_input
+		end,
+	},
 	{
 		input_action = "back",
 		on_pressed_callback = "_on_back_pressed",
 		display_name = "loc_class_selection_button_back",
 		alignment = "left_alignment",
 		visibility_function = function (parent)
-			return not parent:has_active_overlay()
+			return parent._filter_menu ~= nil or not parent:has_active_overlay()
 		end,
 	},
 	{

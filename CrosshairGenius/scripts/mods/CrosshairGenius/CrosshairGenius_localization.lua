@@ -13,6 +13,10 @@ mod:add_global_localize_strings({
 		en = "Preview Background",
 		["zh-cn"] = "切换预览背景",
 	},
+	loc_cg_legend_filter = {
+		en = "Filter",
+		["zh-cn"] = "筛选",
+	},
 	loc_cg_legend_new_rule = {
 		en = "New Rule",
 		["zh-cn"] = "新建规则",
@@ -179,6 +183,10 @@ return {
 		["zh-cn"] = "损坏",
 	},
 
+	crosshair_genius_multi_all = {
+		en = "All",
+		["zh-cn"] = "全部",
+	},
 	crosshair_genius_multi_any = {
 		en = "Any",
 		["zh-cn"] = "任意",
@@ -611,6 +619,75 @@ return {
 		["zh-cn"] = "命中部位",
 	},
 
+	crosshair_genius_filter_no_matches = {
+		en = "No Matching Rules",
+		["zh-cn"] = "没有匹配的规则",
+	},
+	crosshair_genius_filter_clear_all = {
+		en = "Clear All Filters",
+		["zh-cn"] = "清除全部筛选",
+	},
+	crosshair_genius_filter_clear = {
+		en = "Clear Selection",
+		["zh-cn"] = "清除选择",
+	},
+	crosshair_genius_filter_unset = {
+		en = "No Filter",
+		["zh-cn"] = "未筛选",
+	},
+	crosshair_genius_filter_status = {
+		en = "Rule Status",
+		["zh-cn"] = "规则状态",
+	},
+	crosshair_genius_filter_enabled = {
+		en = "Enabled",
+		["zh-cn"] = "启用",
+	},
+	crosshair_genius_filter_disabled = {
+		en = "Disabled",
+		["zh-cn"] = "禁用",
+	},
+	crosshair_genius_filter_invalid = {
+		en = "Invalid",
+		["zh-cn"] = "无效",
+	},
+	crosshair_genius_filter_conditions = {
+		en = "Condition Type",
+		["zh-cn"] = "条件类型",
+	},
+	crosshair_genius_filter_actions = {
+		en = "Action Type",
+		["zh-cn"] = "动作类型",
+	},
+	crosshair_genius_filter_no_actions = {
+		en = "No Actions",
+		["zh-cn"] = "无动作",
+	},
+	crosshair_genius_filter_no_conditions = {
+		en = "No Conditions",
+		["zh-cn"] = "无条件",
+	},
+	crosshair_genius_filter_condition_group = {
+		en = "Conditions Include",
+		["zh-cn"] = "条件中包含",
+	},
+	crosshair_genius_filter_action_group = {
+		en = "Actions Include",
+		["zh-cn"] = "动作中包含",
+	},
+	crosshair_genius_filter_hit = {
+		en = "Hit Type",
+		["zh-cn"] = "命中类型",
+	},
+	crosshair_genius_filter_crosshair = {
+		en = "Target Crosshair",
+		["zh-cn"] = "目标准星",
+	},
+	crosshair_genius_filter_category = {
+		en = "Component Category",
+		["zh-cn"] = "组件类别",
+	},
+
 	crosshair_genius_rule_section_user = {
 		en = "User Rules",
 		["zh-cn"] = "用户规则",
@@ -798,7 +875,7 @@ return {
 		["zh-cn"] = "爆炸物",
 	},
 	crosshair_genius_enemy_type_minion = {
-		en = "Minion",
+		en = "Lesser",
 		["zh-cn"] = "杂兵",
 	},
 	crosshair_genius_enemy_type_elite = {
@@ -822,49 +899,45 @@ return {
 		["zh-cn"] = "火焰",
 	},
 
-	crosshair_genius_any_family = {
-		en = "Family: Any",
-		["zh-cn"] = "家族：任意",
+	crosshair_genius_field_family = {
+		en = "Family",
+		["zh-cn"] = "家族",
 	},
-	crosshair_genius_any_mark = {
-		en = "Mark: Any",
-		["zh-cn"] = "型号：任意",
+	crosshair_genius_field_mark = {
+		en = "Mark",
+		["zh-cn"] = "型号",
 	},
-	crosshair_genius_any_item = {
-		en = "Item: Any",
-		["zh-cn"] = "项目：任意",
+	crosshair_genius_field_item = {
+		en = "Item",
+		["zh-cn"] = "项目",
 	},
-	crosshair_genius_any_archetype = {
-		en = "Any Class",
-		["zh-cn"] = "任意职业",
+	crosshair_genius_field_archetype = {
+		en = "Class",
+		["zh-cn"] = "职业",
 	},
-	crosshair_genius_any_action = {
-		en = "Any Action",
-		["zh-cn"] = "任意动作",
+	crosshair_genius_field_action = {
+		en = "Action",
+		["zh-cn"] = "动作",
 	},
-	crosshair_genius_any_enemy_type = {
-		en = "Enemy Type: Any",
-		["zh-cn"] = "敌人类型：任意",
+	crosshair_genius_field_enemy_type = {
+		en = "Enemy Type",
+		["zh-cn"] = "敌人类型",
 	},
-	crosshair_genius_any_enemy = {
-		en = "Enemy: Any",
-		["zh-cn"] = "具体敌人：任意",
+	crosshair_genius_field_enemy = {
+		en = "Enemy",
+		["zh-cn"] = "具体敌人",
 	},
-	crosshair_genius_any_explosive_content = {
-		en = "Content: Any",
-		["zh-cn"] = "内容物：任意",
+	crosshair_genius_field_explosive_content = {
+		en = "Content",
+		["zh-cn"] = "内容物",
 	},
-	crosshair_genius_any_aim_part = {
-		en = "Any Part",
-		["zh-cn"] = "任意部位",
+	crosshair_genius_field_part = {
+		en = "Part",
+		["zh-cn"] = "部位",
 	},
-	crosshair_genius_any_hit = {
-		en = "Any Hit",
-		["zh-cn"] = "任意命中",
-	},
-	crosshair_genius_all_components = {
-		en = "Component Types: All",
-		["zh-cn"] = "组件类型：全部",
+	crosshair_genius_field_component_types = {
+		en = "Component Types",
+		["zh-cn"] = "组件类型",
 	},
 
 	crosshair_genius_rule_action_set_crosshair = {

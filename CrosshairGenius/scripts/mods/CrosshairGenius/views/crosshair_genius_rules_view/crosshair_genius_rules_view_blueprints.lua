@@ -239,6 +239,9 @@ local function rule_card_blueprint(width, card_tag_width)
 
 		return not root.is_builtin and Managers.ui:using_cursor_navigation()
 	end
+	local show_handle = function (content)
+		return show_mouse_controls(content) and not (content.parent or content).entry.filtered
+	end
 	local show_status_pill = function (content)
 		return not (content.parent or content).is_builtin
 	end
@@ -342,7 +345,7 @@ local function rule_card_blueprint(width, card_tag_width)
 				size = { handle_w, height },
 				offset = { 0, 0, 8 },
 			},
-			visibility_function = show_mouse_controls,
+			visibility_function = show_handle,
 		},
 		{
 			content_id = "enable_hotspot",
@@ -466,6 +469,23 @@ local function rule_card_blueprint(width, card_tag_width)
 		},
 	}
 
+	local number_style = table.clone(UIFontSettings.body_small)
+
+	number_style.size = { 40, 18 }
+	number_style.horizontal_alignment = "left"
+	number_style.text_horizontal_alignment = "left"
+	number_style.text_vertical_alignment = "top"
+	number_style.vertical_alignment = "top"
+	number_style.offset = { 5, 3, 6 }
+	number_style.font_size = 14
+	number_style.text_color = table.clone(MUTED_COLOR)
+	passes[#passes + 1] = {
+		pass_type = "text",
+		value_id = "number",
+		style = number_style,
+		visibility_function = show_status_pill,
+	}
+
 	local dot_xs = { 7, 14 }
 	local dot_ys = { 28, 35, 42 }
 
@@ -482,7 +502,7 @@ local function rule_card_blueprint(width, card_tag_width)
 					default_color = Color.terminal_text_header(180, true),
 					hover_color = Color.terminal_text_header_selected(255, true),
 				},
-				visibility_function = show_mouse_controls,
+				visibility_function = show_handle,
 				change_function = function (content, style)
 					local hover = content.drag_hotspot and content.drag_hotspot.is_hover
 					local target = (hover or content.is_dragging) and style.hover_color or style.default_color
@@ -735,6 +755,7 @@ local function rule_card_blueprint(width, card_tag_width)
 
 			content.entry = entry
 			content.is_builtin = entry.is_builtin == true
+			content.number = tostring(entry.user_index or "")
 			content.is_enabled = entry.enabled == true
 			content.is_invalid = entry.invalid_reason ~= nil
 			content.status_glyph = content.is_invalid and "!" or (content.is_enabled and ModalHelpers.CHECK_GLYPH or "")
@@ -823,6 +844,7 @@ return function (settings)
 	return {
 		rule_list = {
 			section_divider = section_divider_blueprint(left_inner),
+			hint = hint_row_blueprint(left_inner),
 			rule = rule_card_blueprint(left_inner, settings.card_tag_width),
 		},
 		conditions = {

@@ -85,12 +85,16 @@ local function make_multi_slot(view, options, values, empty_text, on_change, ext
 	}
 end
 
-local function make_condition_multi_slot(view, rule_id, index, options, values, field_name, empty_key)
+local function any_field_label(field_key)
+	return mod:localize(field_key) .. ": " .. mod:localize("crosshair_genius_multi_any")
+end
+
+local function make_condition_multi_slot(view, rule_id, index, options, values, field_name, empty_text)
 	return make_multi_slot(
 		view,
 		options,
 		values,
-		mod:localize(empty_key),
+		empty_text,
 		function (vals)
 			mod.rule_store:update_condition(rule_id, index, {
 				[field_name] = vals,
@@ -125,7 +129,7 @@ local function build_equipment_slots(view, slots, rule_id, index, cond)
 			view,
 			fam_opts,
 			cond.families,
-			mod:localize("crosshair_genius_any_family"),
+			any_field_label("crosshair_genius_field_family"),
 			function (vals)
 				local next_marks = {}
 
@@ -154,7 +158,7 @@ local function build_equipment_slots(view, slots, rule_id, index, cond)
 				mod.game_catalog.weapon_marks(cond.category, cond.families),
 				cond.marks,
 				"marks",
-				"crosshair_genius_any_mark"
+				any_field_label("crosshair_genius_field_mark")
 			)
 		end
 	elseif cond.category == "throwable" or cond.category == "special_blitz" then
@@ -165,7 +169,7 @@ local function build_equipment_slots(view, slots, rule_id, index, cond)
 			mod.game_catalog.equipment_subitems(cond.category),
 			cond.subitems,
 			"subitems",
-			"crosshair_genius_any_item"
+			any_field_label("crosshair_genius_field_item")
 		)
 	end
 end
@@ -193,7 +197,7 @@ local function build_target_slots(view, slots, rule_id, index, cond)
 			view,
 			rc.enemy_type_options(),
 			cond.enemy_types,
-			mod:localize("crosshair_genius_any_enemy_type"),
+			any_field_label("crosshair_genius_field_enemy_type"),
 			function (vals)
 				local next_enemies = {}
 
@@ -222,7 +226,7 @@ local function build_target_slots(view, slots, rule_id, index, cond)
 				mod.game_catalog.enemies_for_types(cond.enemy_types),
 				cond.enemies,
 				"enemies",
-				"crosshair_genius_any_enemy"
+				any_field_label("crosshair_genius_field_enemy")
 			)
 		end
 	elseif cond.category == "explosive" then
@@ -233,7 +237,7 @@ local function build_target_slots(view, slots, rule_id, index, cond)
 			rc.explosive_content_options(),
 			cond.contents,
 			"contents",
-			"crosshair_genius_any_explosive_content"
+			any_field_label("crosshair_genius_field_explosive_content")
 		)
 	end
 end
@@ -243,31 +247,30 @@ local MULTI_VALUE_CONDITIONS = {
 		options = function (rc)
 			return rc.action_options()
 		end,
-		empty_key = "crosshair_genius_any_action",
+		field_key = "crosshair_genius_field_action",
 	},
 	vanilla_crosshair = {
 		options = function (rc)
 			return rc.vanilla_crosshair_options()
 		end,
-		empty_key = "crosshair_genius_multi_any",
 	},
 	aim_part = {
 		options = function (rc)
 			return rc.aim_part_options()
 		end,
-		empty_key = "crosshair_genius_any_aim_part",
+		field_key = "crosshair_genius_field_part",
 	},
 	hit = {
 		options = function (rc)
 			return rc.hit_type_options()
 		end,
-		empty_key = "crosshair_genius_any_hit",
+		field_key = "crosshair_genius_cond_hit",
 	},
 	archetype = {
 		options = function (rc)
 			return rc.archetype_options()
 		end,
-		empty_key = "crosshair_genius_any_archetype",
+		field_key = "crosshair_genius_field_archetype",
 	},
 }
 
@@ -336,7 +339,9 @@ EntryBuilders.build_condition_entry = function (self, rule, index, cond, editabl
 			end
 		)
 	elseif multi_spec then
-		slots[2] = make_condition_multi_slot(self, rule_id, index, multi_spec.options(rc), cond.values, "values", multi_spec.empty_key)
+		local empty_text = multi_spec.field_key and any_field_label(multi_spec.field_key) or mod:localize("crosshair_genius_multi_any")
+
+		slots[2] = make_condition_multi_slot(self, rule_id, index, multi_spec.options(rc), cond.values, "values", empty_text)
 	elseif cond_def and cond_def.is_numeric_pct then
 		slots[2] = make_single_slot(
 			self,
@@ -463,7 +468,7 @@ EntryBuilders.build_action_entry = function (self, rule, index, act, editable)
 		)
 
 		local comp_opts = ra.component_options()
-		local comp_empty = mod:localize("crosshair_genius_all_components")
+		local comp_empty = mod:localize("crosshair_genius_field_component_types") .. ": " .. mod:localize("crosshair_genius_multi_all")
 		local comp_err, invalid_keys = ra.resolve_components_status(act.components)
 		local comp_label = ModalHelpers.format_multi_label(act.components, comp_opts, comp_empty)
 		local dropdown_opts = comp_opts
