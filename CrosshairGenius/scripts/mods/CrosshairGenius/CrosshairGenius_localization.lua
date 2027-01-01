@@ -456,6 +456,14 @@ return {
 		en = "Element Length",
 		["zh-cn"] = "元素长度",
 	},
+	crosshair_genius_property_horizontal_distance = {
+		en = "Horizontal Distance",
+		["zh-cn"] = "水平距离",
+	},
+	crosshair_genius_property_vertical_distance = {
+		en = "Vertical Distance",
+		["zh-cn"] = "垂直距离",
+	},
 	crosshair_genius_property_center_distance = {
 		en = "Center Distance",
 		["zh-cn"] = "中心距离",

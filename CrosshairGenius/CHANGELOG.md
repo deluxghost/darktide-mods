@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0
+
+- Added filters to the rule list
+- Added top and bottom bars to the Charge Up component
+
 ## 1.4.0
 
 - Added the Diagonal Spreadshot built-in crosshair component
